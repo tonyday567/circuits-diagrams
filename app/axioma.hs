@@ -6,7 +6,7 @@
 module Main (main) where
 
 import Chart qualified
-import Circuit.Body (Body (Body), bodyAsLens, lensAsBody)
+import Circuit.Channel (Body, Channel (..), bodyAsLens, lensAsBody)
 import Circuit.Category (id, (.))
 import Circuit.Diagram.Hyper
   ( BoundaryEnd (..),
@@ -19,12 +19,7 @@ import Circuit.Diagram.Hyper
     normalise,
   )
 import Circuit.Diff.Param (DiffP (..), splitP)
-import Circuit.Machine
-  ( Moore (Moore, commit, emit),
-    MooreT (..),
-    moore,
-    scan,
-  )
+import Circuit.Channel (Moore, scanM)
 import Circuit.Poly
 import Circuit.Poly qualified as Poly
 import Circuit.Poly.DiffP
@@ -105,30 +100,16 @@ assertError msg action = do
       putStrLn ("  FAIL " ++ msg)
       exitFailure
 
--- | Runners for cells over the monomial interface.
---
--- The machine layer factored the old Cell through the channel: a
--- 'Moore' body's 'commit' is the old absorb and its 'emit' the old
--- observe. A cell never carried a seed, so these shims keep the old
--- run-time seeding; 'evalAsCell' in Circuit.Poly still supplies the
--- (step, output) legs, and where the new 'Moore' demands an 'init' the
--- oracles never run, the absence is the named bottom 'unseeded'.
-processFromSeed :: s -> Moore (,) s (->) i o -> MooreT (,) (->) i o
-processFromSeed s0 (Moore _ k e) = moore (\a -> k (s0, a)) (curry k) e
-
+-- | Runners for cells over the monomial interface. A cell's commit is the old
+-- absorb and its emit the old observe; the initial channel is explicit at the
+-- canonical runner boundary.
 cellFromEval :: (s -> Eval (Mono i o) s) -> Moore (,) s (->) i o
-cellFromEval f = Moore unseeded k o
+cellFromEval f = Channel k (((),) . o)
   where
     (k, o) = evalAsCell f
 
--- | The old Cell had no seed leg; the new 'Moore' demands one. Every
--- oracle below seeds at run time ('processFromSeed'), so this is a
--- checked absence, in the spirit of the file's dead 'Void' bottoms.
-unseeded :: i -> s
-unseeded = error "unseeded: the seed is supplied at run time"
-
 iterateDiag :: Moore (,) s (->) i o -> s -> [i] -> [o]
-iterateDiag sys s0 = scan (processFromSeed s0 sys)
+iterateDiag sys s0 = drop 1 . scanM s0 sys
 
 finalDiag :: Moore (,) s (->) i o -> s -> [i] -> s
 finalDiag sys s0 is = foldl' step s0 is
@@ -766,14 +747,12 @@ main = do
   do
     let sumCell :: Moore (,) Int (->) Int Int
         sumCell = cellFromEval $ \s -> EP (EK s, EE (\o -> s + o))
-        sumProcess = processFromSeed 0 sumCell
-    assert "processFromSeed sum" $ scan sumProcess [1, 2, 3, 4] == [1, 3, 6, 10]
+    assert "processFromSeed sum" $ iterateDiag sumCell 0 [1, 2, 3, 4] == [1, 3, 6, 10]
 
   do
     let countCell :: Moore (,) Int (->) () Int
         countCell = cellFromEval $ \s -> EP (EK s, EE (\() -> s + 1))
-        countProcess = processFromSeed 0 countCell
-    assert "processFromSeed count" $ scan countProcess [(), (), ()] == [1, 2, 3]
+    assert "processFromSeed count" $ iterateDiag countCell 0 [(), (), ()] == [1, 2, 3]
 
   do
     let sumCell :: Moore (,) Int (->) Int Int
@@ -795,9 +774,9 @@ main = do
         countCell :: Moore (,) Int (->) () Int
         countCell = cellFromEval $ \s -> EP (EK s, EE (\() -> s + 1))
     assert "K1 processFromSeed agrees with iterateDiag (sum)" $
-      scan (processFromSeed 0 sumCell) [1, 2, 3, 4] == iterateDiag sumCell 0 [1, 2, 3, 4]
+      drop 1 (scanM 0 sumCell [1, 2, 3, 4]) == iterateDiag sumCell 0 [1, 2, 3, 4]
     assert "K1 processFromSeed agrees with iterateDiag (count)" $
-      scan (processFromSeed 0 countCell) [(), (), ()] == iterateDiag countCell 0 [(), (), ()]
+      drop 1 (scanM 0 countCell [(), (), ()]) == iterateDiag countCell 0 [(), (), ()]
 
   do
     -- K3 · cell-ness: the output leg factors through the carrier alone.
@@ -857,7 +836,7 @@ main = do
   do
     let sys :: Moore (,) Int (->) Int Int
         sys = cellFromEval $ \s -> EP (EK (s * 2), EE (\i -> s + i))
-        body = case sys of Moore i c e -> Body i c (Const . e)
+        body = case sys of Channel c e -> Channel c (Const . snd . e)
         inputs = [-5 .. 5]
         states = [-2 .. 5]
         observed =
@@ -871,9 +850,9 @@ main = do
 
     -- Round-trip preserves the (output, transition) view at every state.
     let roundTripOk s =
-          case lensAsBody unseeded (bodyAsLens body) of
-            Body _ k' e' ->
-              emit sys s == unConst (e' s)
+          case lensAsBody (bodyAsLens body) of
+            Channel k' e' ->
+              snd (emit sys s) == unConst (e' s)
                 && all (\i -> commit sys (s, i) == k' (s, i)) inputs
     assert "S1: lensAsBody . bodyAsLens round-trips" $
       all roundTripOk states
@@ -882,7 +861,7 @@ main = do
     -- through a cell, and compare on positions and directions.
     let m :: Morphism (Mono Int Int) (Mono Int Int)
         m = lens (\s -> s * 2) (\s i -> s + i)
-        m' = bodyAsLens (lensAsBody unseeded m)
+        m' = bodyAsLens (lensAsBody m)
         roundTripLensOk s =
           let (o, put) = applyLens m s
               (o', put') = applyLens m' s
@@ -890,14 +869,12 @@ main = do
     assert "S1: bodyAsLens . lensAsBody round-trips" $
       all roundTripLensOk states
 
-    -- Check the forward construction independently of bodyAsLens, including
-    -- the seed that neither the lens nor the round-trip can represent.
-    let Body j k e = lensAsBody (+ 100) m
-    assert "S1: lensAsBody preserves seed, output, and transition" $
-      j 4 == 104
-        && all
-          (\s -> unConst (e s) == s * 2 && all (\i -> k (s, i) == s + i) inputs)
-          states
+    -- Check the forward construction independently of bodyAsLens.
+    let Channel k e = lensAsBody m
+    assert "S1: lensAsBody preserves output and transition" $
+      all
+        (\s -> unConst (e s) == s * 2 && all (\i -> k (s, i) == s + i) inputs)
+        states
 
   ----------------------------------------------------------------------
   -- S2: comonoid = category concretely
