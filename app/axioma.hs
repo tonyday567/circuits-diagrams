@@ -73,7 +73,7 @@ import Circuit.Poly.StringDiagram
     unitR',
     wire,
   )
-import Circuit.Tensor (Const (..), unConst)
+import Circuit.Tensor (Const (..))
 import Control.Exception (ErrorCall, evaluate, try)
 import Data.List (scanl')
 import Data.Maybe (isJust, isNothing)
@@ -100,7 +100,7 @@ assertError msg action = do
       exitFailure
 
 bodyAsLens :: Body (,) Const ch ch (->) i o -> Lens ch ch o i
-bodyAsLens (Channel k e) = lens (unConst . e) (curry k)
+bodyAsLens (Channel k e) = lens (payload . e) (curry k)
 
 lensAsBody :: Lens ch ch o i -> Body (,) Const ch ch (->) i o
 lensAsBody m = Channel (\(s, i) -> snd (applyLens m s) i) (Const . fst . applyLens m)
@@ -857,7 +857,7 @@ main = do
     let roundTripOk s =
           case lensAsBody (bodyAsLens body) of
             Channel k' e' ->
-              snd (emit sys s) == unConst (e' s)
+              snd (emit sys s) == payload (e' s)
                 && all (\i -> commit sys (s, i) == k' (s, i)) inputs
     assert "S1: lensAsBody . bodyAsLens round-trips" $
       all roundTripOk states
@@ -878,7 +878,7 @@ main = do
     let Channel k e = lensAsBody m
     assert "S1: lensAsBody preserves output and transition" $
       all
-        (\s -> unConst (e s) == s * 2 && all (\i -> k (s, i) == s + i) inputs)
+        (\s -> payload (e s) == s * 2 && all (\i -> k (s, i) == s + i) inputs)
         states
 
   ----------------------------------------------------------------------
