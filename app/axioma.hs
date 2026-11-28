@@ -6,8 +6,8 @@
 module Main (main) where
 
 import Chart qualified
-import Circuit.Channel (Body, Channel (..), bodyAsLens, lensAsBody)
 import Circuit.Category (id, (.))
+import Circuit.Channel (Body, Channel (..), Moore, scanM)
 import Circuit.Diagram.Hyper
   ( BoundaryEnd (..),
     HyperGraph (..),
@@ -19,7 +19,6 @@ import Circuit.Diagram.Hyper
     normalise,
   )
 import Circuit.Diff.Param (DiffP (..), splitP)
-import Circuit.Channel (Moore, scanM)
 import Circuit.Poly
 import Circuit.Poly qualified as Poly
 import Circuit.Poly.DiffP
@@ -99,6 +98,12 @@ assertError msg action = do
     Right _ -> do
       putStrLn ("  FAIL " ++ msg)
       exitFailure
+
+bodyAsLens :: Body (,) Const ch ch (->) i o -> Lens ch ch o i
+bodyAsLens (Channel k e) = lens (unConst . e) (curry k)
+
+lensAsBody :: Lens ch ch o i -> Body (,) Const ch ch (->) i o
+lensAsBody m = Channel (\(s, i) -> snd (applyLens m s) i) (Const . fst . applyLens m)
 
 -- | Runners for cells over the monomial interface. A cell's commit is the old
 -- absorb and its emit the old observe; the initial channel is explicit at the
