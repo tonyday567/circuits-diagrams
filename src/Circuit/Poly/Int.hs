@@ -66,7 +66,7 @@ import Prelude hiding (id, (.))
 -- >>> import Circuit.Syntax (Syntax (..), (:+:) (..), eval)
 -- >>> import Circuit.Traced (Assoc (..), OuterSwap (..), Trace (..), trace)
 -- >>> import Circuit.Tensor (SemiTensor (..), Symmetric (..), Tensor)
--- >>> import Circuit.Poly (dagger, lens, applyLens, Morphism (..), Mono)
+-- >>> import Circuit.Poly (uniformLens, lens, applyLens, Morphism (..), Mono)
 -- >>> import Data.Bifunctor (Bifunctor (..))
 -- >>> :set -XGADTs -XStandaloneDeriving -XFlexibleInstances -XFlexibleContexts -XScopedTypeVariables -XTypeApplications
 -- >>> isTraced :: FreeTrace (,) (->) a b -> Bool; isTraced x = case x of { Oper (R (SigTrace _)) -> True; _ -> False }
@@ -410,7 +410,7 @@ intBraid = IntMorph $ \ ~((x, y), (dy, dx)) -> ((dx, dy), (y, x))
 -- composing two 'causal' images under 'comp' leaves the middle 'trace' with
 -- nothing to close, so the knot is trivial.
 --
--- >>> let l1 = dagger (+10) (*2) :: Morphism (Mono Int Int) (Mono Int Int)
+-- >>> let l1 = uniformLens (+10) (*2) :: Morphism (Mono Int Int) (Mono Int Int)
 -- >>> runIntMorph (causal l1) (100, 3)
 -- (6,110)
 --
@@ -434,8 +434,8 @@ intBraid = IntMorph $ \ ~((x, y), (dy, dx)) -> ((dx, dy), (y, x))
 -- is tied and does nothing: pullback magnitude of the trace is zero here.
 --
 -- >>> let cz (m :: Morphism (Mono xd x) (Mono yd y)) = IntMorph (Lift (\(a, db) -> let (b, put) = applyLens m a in (put db, b))) :: IntMorph (,) (FreeTrace (,) (->)) x xd y yd
--- >>> let f = dagger (+1) (*2) :: Morphism (Mono Int Int) (Mono Int Int)
--- >>> let g = dagger (*10) (+5) :: Morphism (Mono Int Int) (Mono Int Int)
+-- >>> let f = uniformLens (+1) (*2) :: Morphism (Mono Int Int) (Mono Int Int)
+-- >>> let g = uniformLens (*10) (+5) :: Morphism (Mono Int Int) (Mono Int Int)
 -- >>> let (b, put) = applyLens (Compose g f) 7 in (b, put 100)
 -- (80,210)
 -- >>> eval (runIntMorph (comp (cz g) (cz f) :: IntMorph (,) (FreeTrace (,) (->)) Int Int Int Int)) (7, 100)
