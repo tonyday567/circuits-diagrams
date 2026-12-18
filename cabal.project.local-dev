@@ -7,7 +7,7 @@ packages:
   ../circuits-parser/circuits-parser.cabal
   ../circuits-stats/circuits-stats.cabal
   ../formatn/formatn.cabal
-  ../harpie/harpie.cabal
+  ../numhask-array/numhask-array.cabal
   ../markup-parse/markup-parse.cabal
   ../numhask/numhask.cabal
   ../numhask-space/numhask-space.cabal
