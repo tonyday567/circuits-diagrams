@@ -51,7 +51,6 @@ library
     Circuit.Mermaid
     Circuit.Poly.DiffP
     Circuit.Poly.Int
-    Circuit.Poly.Span
     Circuit.Poly.StringDiagram
     Strings.Svg
     Strings.Svg.Examples
