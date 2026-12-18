@@ -30,7 +30,7 @@ module Circuit.Poly.DiffP
   )
 where
 
-import Circuit.Bimonoid (MergeZero, Zero (..))
+import Circuit.Bimonoid (MergeZero, zero)
 import Circuit.Category (Category (..))
 import Circuit.Diff.Param (DiffP (..))
 import Circuit.Mat.Dense (Matrix, fromLists, matVec, starMatrix, toLists)
