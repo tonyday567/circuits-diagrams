@@ -83,6 +83,17 @@ executable circuits-diagrams-axioma
     circuits-diagrams,
     circuits-diff,
 
+executable circuits-diagrams-mono-axioma
+  import: ghc-options-stanza
+  default-language: GHC2024
+  main-is: mono-axioma.hs
+  hs-source-dirs: app
+  build-depends:
+    base,
+    circuits,
+    circuits-diagrams,
+    circuits-diff,
+
 executable render-examples
   import: ghc-options-stanza
   default-language: GHC2024

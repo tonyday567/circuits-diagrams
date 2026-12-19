@@ -6,13 +6,10 @@
 -- lenses.
 --
 -- A 'DiffP p a b' is a /parametric/ lens: for every parameter value @p@ it
--- gives an ordinary lens @Mono a a -> Mono b b@, and it additionally produces
--- a parameter gradient @dp@. In 'Poly' this is naturally expressed via the
--- copower 'Depend': a parameter-indexed family of lenses.
---
--- This gives the "shared parameter" reading of 'DiffP' a home in 'Poly': the
--- parameter is the index of a lens family, not an extra layer. The
--- paired-parameter reading ('Circuit.Diff.Param.splitP', 'joinP') remains
+-- gives an ordinary lens @Lens a a b b@, and it additionally produces a
+-- parameter gradient @dp@. In the monomial core this is a plain
+-- parameter-indexed family of pair lenses: the parameter selects a lens, and
+-- the paired-parameter reading ('Circuit.Diff.Param.splitP', 'joinP') remains
 -- available for independent-layer composition.
 module Circuit.Poly.DiffP
   ( -- * DiffP as a parameter-indexed lens family
@@ -34,7 +31,7 @@ import Circuit.Bimonoid (MergeZero, zero)
 import Circuit.Category (Category (..))
 import Circuit.Diff.Param (DiffP (..))
 import Circuit.Mat.Dense (Matrix, fromLists, matVec, starMatrix, toLists)
-import Circuit.Poly (Mono, Morphism (..), Poly (..), applyLens, lens)
+import Circuit.Poly (Lens, applyLens, lens)
 import Circuit.Traced (Strength (..))
 import NumHask.Algebra.Additive qualified as NHA
 import NumHask.Algebra.Multiplicative qualified as NHM
@@ -45,7 +42,7 @@ import Prelude hiding (id, (.))
 -- | The lens at a fixed parameter value.
 --
 -- Forward: @a -> b@. Backward: @a -> db -> da@.
-diffPAt :: DiffP p a b -> p -> Morphism (Mono a a) (Mono b b)
+diffPAt :: DiffP p a b -> p -> Lens a a b b
 diffPAt (DiffP f) p = lens get put
   where
     get a = fst (f p a)
@@ -57,17 +54,17 @@ diffPAt (DiffP f) p = lens get put
 diffPParamGrad :: DiffP p a b -> p -> a -> b -> p
 diffPParamGrad (DiffP f) p a db = snd (snd (f p a) db)
 
--- | View a 'DiffP' as a 'Poly' morphism @Konst p * Mono a a -> Mono b b@.
+-- | View a 'DiffP' as a parameter-indexed family of pair lenses.
 --
--- The parameter is carried by the constant functor; choosing a position @p@
--- selects one lens from the family.
-diffPAsFamily :: DiffP p a b -> Morphism ('Prod ('Konst p) (Mono a a)) (Mono b b)
-diffPAsFamily d = Depend (diffPAt d)
+-- The parameter selects one lens from the family; the former @Depend@ copower
+-- wrapper in Poly is no longer needed because the lens pair is plain data.
+diffPAsFamily :: DiffP p a b -> p -> Lens a a b b
+diffPAsFamily = diffPAt
 
 -- | Recover a 'DiffP' from its fixed-parameter lens family and parameter
 -- gradient. This is the inverse of the 'diffPAt'/'diffPParamGrad' split.
 diffPFromFamily ::
-  (p -> Morphism (Mono a a) (Mono b b)) ->
+  (p -> Lens a a b b) ->
   (p -> a -> b -> p) ->
   DiffP p a b
 diffPFromFamily family grad = DiffP $ \p a ->

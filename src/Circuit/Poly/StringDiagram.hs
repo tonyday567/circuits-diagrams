@@ -63,7 +63,7 @@ where
 
 import Circuit.Category qualified as Cat
 import Circuit.Diagram (SDiagram (..), sCopy, sCreate, sDelete, sMerge)
-import Circuit.Poly (Mono, Morphism, applyLens)
+import Circuit.Poly (Lens, applyLens)
 import Circuit.Poly.Int (IN, IntMorph (..))
 import Circuit.Poly.Int qualified as Int
 import Circuit.Syntax (Syntax (Lift), eval)
@@ -83,7 +83,7 @@ type Wire a da = IN a da
 -- The constructors mirror the public smart constructors exactly.
 data Diagram_ a da b db where
   Wire_ :: Diagram_ a da a da
-  Box_ :: String -> Morphism (Mono da a) (Mono db b) -> Diagram_ a da b db
+  Box_ :: String -> Lens a da b db -> Diagram_ a da b db
   PrismBox_ ::
     (s -> Either a s) ->
     (a -> s) ->
@@ -188,11 +188,11 @@ wire :: Diagram a da a da
 wire = Diagram Wire_
 
 -- | A box built from a causal dependent lens.
-box :: Morphism (Mono da a) (Mono db b) -> Diagram a da b db
+box :: Lens a da b db -> Diagram a da b db
 box = boxLabelled "box"
 
 -- | A labelled box built from a causal dependent lens.
-boxLabelled :: String -> Morphism (Mono da a) (Mono db b) -> Diagram a da b db
+boxLabelled :: String -> Lens a da b db -> Diagram a da b db
 boxLabelled lbl m = Diagram (Box_ lbl m)
 
 -- | A prism box: partial access to a sum-shaped position.

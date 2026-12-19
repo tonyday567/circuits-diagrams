@@ -20,7 +20,6 @@ import Circuit.Diagram.Hyper
   )
 import Circuit.Diff.Param (DiffP (..), splitP)
 import Circuit.Poly
-import Circuit.Poly qualified as Poly
 import Circuit.Poly.DiffP
   ( diffPAsFamily,
     diffPAt,
@@ -115,8 +114,8 @@ ptsApprox ps qs = length ps == length qs && and (zipWith ptApprox ps qs)
 -- and checking both the output position and pullback at sample cotangents.
 monoEq ::
   (Eq b, Eq da) =>
-  Morphism (Mono da a) (Mono db b) ->
-  Morphism (Mono da a) (Mono db b) ->
+  Lens a da b db ->
+  Lens a da b db ->
   a ->
   [db] ->
   Bool
@@ -139,58 +138,40 @@ diffPEq d1 d2 p a dbs =
       (b2, back2) = runDiffP d2 p a
    in b1 == b2 && all (\db -> back1 db == back2 db) dbs
 
--- | Compare two polynomial values extensionally via the netlist view.
---
--- Eval has no Eq instance because it carries functions; for Netlist polynomials
--- we compare positions and sample the pin assignment.
-evalNetEq ::
-  (Netlist p, Eq (Pos p), Eq x) =>
-  [Dir p] ->
-  Eval p x ->
-  Eval p x ->
-  Bool
-evalNetEq ds v w =
-  let (i, f) = toNet v
-      (j, g) = toNet w
-   in i == j && all (\d -> f d == g d) ds
-
 -- | Concrete monomial lenses for oracles.
 --
 -- intLens: show an Int, put adds the cotangent to the source.
-intLens :: Morphism (Mono Int Int) (Mono Int String)
+intLens :: Lens Int Int String Int
 intLens = lens show (\n d -> n + d)
 
 -- transLens1: translate by 1. Bijection, so well-behaved.
-transLens1 :: Morphism (Mono Int Int) (Mono Int Int)
+transLens1 :: Lens Int Int Int Int
 transLens1 = lens (+ 1) (\_ d -> d - 1)
 
 -- transLens2: translate by 10.
-transLens2 :: Morphism (Mono Int Int) (Mono Int Int)
+transLens2 :: Lens Int Int Int Int
 transLens2 = lens (+ 10) (\_ d -> d - 10)
 
 -- negLens: negate. Bijection.
-negLens :: Morphism (Mono Int Int) (Mono Int Int)
+negLens :: Lens Int Int Int Int
 negLens = lens negate (\_ d -> negate d)
 
--- | Embed a parameterised lens @(s, i) -> (s, o)@ as a monomial-typed step
--- @DiffP p (s, Dir (Mono i o)) (s, Pos (Mono i o))@.  The state channel is
--- preserved so the resulting step can be traced.
+-- | Identity lens used for the composition laws.
+idLens :: Lens a b a b
+idLens = lens id (\_ b -> b)
+
+-- | Embed a parameterised lens @(s, i) -> (s, o)@ as a monomial-typed step.
+-- With plain Mono positions and directions this is the same type.
 diffPMono :: DiffP p (s, i) (s, o) -> DiffP p (s, Dir (Mono i o)) (s, Pos (Mono i o))
-diffPMono (DiffP f) = DiffP $ \p0 (s, d) ->
-  let i = case d of Right x -> x; Left v -> absurd v
-      ((s', o), back) = f p0 (s, i)
-      back' (ds', (do', ())) =
-        let ((ds, di), dp) = back (ds', do')
-         in ((ds, Right di), dp)
-   in ((s', (o, ())), back')
+diffPMono = id
 
 -- | Structural pre-map: inject an ordinary input into the monomial direction.
 monoPre :: (Num p) => DiffP p i (Dir (Mono i o))
-monoPre = DiffP $ \_ i -> (Right i, \case Left v -> absurd v; Right di -> (di, 0))
+monoPre = DiffP $ \_ i -> (i, \di -> (di, 0))
 
 -- | Structural post-map: project the monomial position onto the ordinary output.
 monoPost :: (Num p) => DiffP p (Pos (Mono i o)) o
-monoPost = DiffP $ \_ (o, ()) -> (o, \do' -> ((do', ()), 0))
+monoPost = DiffP $ \_ o -> (o, \do' -> (do', 0))
 
 -- | Contractive step used in G4b/G4c: s' = p·s + i, o = s'.
 g4Step :: DiffP Double (Double, Double) (Double, Double)
@@ -283,9 +264,9 @@ main = do
   do
     let a = 40 :: Int
     assert "identity left: id . f == f" $
-      monoEq (Compose Id intLens) intLens a [0, 1, 5]
+      monoEq (composeLens idLens intLens) intLens a [0, 1, 5]
     assert "identity right: f . id == f" $
-      monoEq (Compose intLens Id) intLens a [0, 1, 5]
+      monoEq (composeLens intLens idLens) intLens a [0, 1, 5]
 
   do
     let a = 40 :: Int
@@ -293,96 +274,26 @@ main = do
         g = transLens2
         h = negLens
     assert "associativity: (h . g) . f == h . (g . f)" $
-      monoEq (Compose (Compose h g) f) (Compose h (Compose g f)) a [0, 1, 5]
+      monoEq (composeLens (composeLens h g) f) (composeLens h (composeLens g f)) a [0, 1, 5]
 
   ----------------------------------------------------------------------
-  -- Phase 1: cartesian structure
+  -- Phase 1: Dirichlet tensor (derived)
   ----------------------------------------------------------------------
-  putStrLn "Phase 1: cartesian structure"
+  putStrLn "Phase 1: Dirichlet tensor (derived)"
   do
-    let a = 40 :: Int
-    assert "fst . pair f g == f" $
-      monoEq (Compose Fst (Pair intLens transLens1)) intLens a [0, 1]
-    assert "snd . pair f g == g" $
-      monoEq (Compose Snd (Pair intLens transLens1)) transLens1 a [0, 1]
-
-  ----------------------------------------------------------------------
-  -- Phase 1: netlist round-trips
-  ----------------------------------------------------------------------
-  putStrLn "Phase 1: netlist round-trips"
-  do
-    let yv = EY 'a' :: Eval 'Y Char
-    assert "netRoundTrip Y" $ case netRoundTrip yv of EY c -> c == 'a'
+    -- PTensor of two monos is Mono of the paired interfaces: both heads fire.
+    let v =
+          EM ((), "o") (\(n, c) -> show n ++ [c]) ::
+            Eval (PTensor (Mono Int ()) (Mono Char String)) String
+    assert "PTensor positions and directions pair" $ case tensorMono v of
+      EM p k -> p == ((), "o") && k (2, 'a') == "2a"
 
   do
-    let cv = EK True :: Eval ('Konst Bool) Bool
-    assert "netRoundTrip Konst" $ case netRoundTrip cv of EK b -> b
-
-  do
-    let ev = EE (\case 'a' -> 1; 'b' -> 2; _ -> 3) :: Eval ('Exp Char) Int
-    assert "netRoundTrip Exp" $ case netRoundTrip ev of
-      EE f -> f 'a' == 1 && f 'b' == 2 && f 'c' == 3
-
-  do
-    let pv =
-          EP (EE (\c -> c : "!"), EE (\c -> c : "?")) ::
-            Eval ('Prod ('Exp Char) ('Exp Char)) String
-    assert "netRoundTrip Prod" $ case netRoundTrip pv of
-      EP (EE f, EE g) -> f 'x' == "x!" && g 'y' == "y?"
-
-  do
-    let tv =
-          ET ((), ()) (uncurry (++)) ::
-            Eval ('PTensor ('Exp String) ('Exp String)) String
-    assert "netRoundTrip Tensor" $ case netRoundTrip tv of
-      ET ((), ()) f -> f ("hello ", "world") == "hello world"
-
-  ----------------------------------------------------------------------
-  -- Phase 1: tensor laws
-  ----------------------------------------------------------------------
-  putStrLn "Phase 1: tensor laws"
-  do
-    let mono = EP (EK 5, EE (\dn -> show dn ++ "!")) :: Eval (Mono Int Int) String
-        yt = tensorUnitorL' mono
-    assert "tensor left unitor round-trip" $ case tensorUnitorL yt of
-      EP (EK n, EE f) -> n == 5 && f 7 == "7!"
-
-  do
-    let monoInt = EP (EK 5, EE (\dn -> dn + 1)) :: Eval (Mono Int Int) Int
-        ty = tensorUnitorR' monoInt
-    assert "tensor right unitor round-trip" $ case tensorUnitorR ty of
-      EP (EK n, EE f) -> n == 5 && f 3 == 4
-
-  do
-    let ab =
-          ET ((), ()) (uncurry (++)) ::
-            Eval ('PTensor ('Exp String) ('Exp String)) String
-    assert "tensor braiding self-inverse" $ case runMorphism (Compose TensorBraid TensorBraid) ab of
-      ET ((), ()) f -> f ("hello ", "world") == "hello world"
-
-  do
-    let abc =
-          ET (((), ()), ()) (\((a, b), c) -> a ++ b ++ c) ::
-            Eval ('PTensor ('PTensor ('Exp String) ('Exp String)) ('Exp String)) String
-    assert "tensor associator round-trip" $ case runMorphism (Compose TensorAssocR TensorAssocL) abc of
-      ET (((), ()), ()) f -> f (("x", "y"), "z") == "xyz"
-
-  ----------------------------------------------------------------------
-  -- Phase 1: composition product iso
-  ----------------------------------------------------------------------
-  putStrLn "Phase 1: composition product iso"
-  do
-    let nested =
-          EP (EK 5, EE (\dn -> EP (EK (show dn ++ "!"), EE (\c -> c : "?")))) ::
-            Eval (Mono Int Int) (Eval (Mono Char String) String)
-    assert "nestedToComp . compToNested" $ case nestedToComp (compToNested (nestedToComp nested)) of
-      EC ((n, ()), hang) k ->
-        n == 5 && fst (hang (Right 7)) == "7!" && k (Right 7, Right 'a') == "a?"
-
-  do
-    let dyn = EE (\n -> EE (\m -> n + m)) :: Eval ('Exp Int) (Eval ('Exp Int) Int)
-    assert "compToNested . nestedToComp" $ case compToNested (nestedToComp dyn) of
-      EE f -> case f 10 of EE g -> g 20 == 30
+    let twoHead =
+          Channel (\((s1, s2), (d1, d2)) -> (s1 + d1, s2 + d2)) (\(s1, s2) -> ((), (s1, s2))) ::
+            MooreP (,) (Int, Int) (->) (PTensor (Mono Int Int) (Mono Int Int))
+    assert "tensor Moore fires both heads" $ case moorePAsEval twoHead (1, 10) of
+      EM o k -> o == (1, 10) && k (2, 3) == (3, 13)
 
   ----------------------------------------------------------------------
   -- Phase 2: DiffP bridge as parameter-indexed lens family
@@ -427,110 +338,6 @@ main = do
       all (\(x, y) -> abs (x - y) < 1e-10) (zip trajectory expected)
 
   ----------------------------------------------------------------------
-  -- Phase 3: composition product monoidal structure
-  ----------------------------------------------------------------------
-  putStrLn "Phase 4: composition product monoidal structure"
-  do
-    -- Left unitor Y ◁ p ≅ p, tested on a monomial.
-    let mono = EP (EK 5, EE (\dn -> show dn ++ "!")) :: Eval (Mono Int Int) String
-    assert "compUnitorL . compUnitorL'" $
-      case runMorphism CompUnitL (runMorphism CompUnitL' mono) of
-        EP (EK n, EE f) -> n == 5 && f 7 == "7!" && f 42 == "42!"
-
-  do
-    -- Other direction: CompUnitL' . CompUnitL preserves the CompUnitL image.
-    let compYMono :: Eval ('Comp 'Y (Mono Int Int)) String
-        compYMono =
-          EC
-            ((), \_ -> (5, ()))
-            (\case ((), Right n) -> show n ++ "!"; ((), Left v) -> absurd v)
-        mono = runMorphism CompUnitL compYMono
-        compYMono' = runMorphism CompUnitL' mono
-        mono' = runMorphism CompUnitL compYMono'
-    assert "compUnitorL' . compUnitorL (via CompUnitL)" $
-      case (mono, mono') of
-        (EP (EK n, EE f), EP (EK n', EE f')) ->
-          n == n' && f 7 == f' 7 && f 42 == f' 42
-
-  do
-    -- Right unitor p ◁ Y ≅ p, tested on a monomial.
-    let mono = EP (EK 7, EE (\dn -> dn * 2)) :: Eval (Mono Int Int) Int
-    assert "compUnitorR . compUnitorR'" $
-      case runMorphism CompUnitR (runMorphism CompUnitR' mono) of
-        EP (EK n, EE f) -> n == 7 && f 3 == 6 && f 10 == 20
-
-  do
-    -- Other direction: CompUnitR' . CompUnitR preserves the CompUnitR image.
-    let compMonoY :: Eval ('Comp (Mono Int Int) 'Y) Int
-        compMonoY =
-          EC
-            ((3, ()), \_ -> ())
-            (\case (Right n, ()) -> n * 3; (Left v, ()) -> absurd v)
-        mono = runMorphism CompUnitR compMonoY
-        compMonoY' = runMorphism CompUnitR' mono
-        mono' = runMorphism CompUnitR compMonoY'
-    assert "compUnitorR' . compUnitorR (via CompUnitR)" $
-      case (mono, mono') of
-        (EP (EK n, EE f), EP (EK n', EE f')) ->
-          n == n' && f 3 == f' 3 && f 10 == f' 10
-
-  do
-    -- Associator round-trip on the left-associated side.
-    let compLeft :: Eval ('Comp ('Comp (Mono Int Int) (Mono Int Int)) (Mono Int Int)) String
-        compLeft =
-          EC
-            ( ((5, ()), \case Right n -> (n + 1, ()); Left v -> absurd v),
-              \case (Right n, Right m) -> (n + m, ()); _ -> (0, ())
-            )
-            (\case ((Right n, Right m), Right o) -> show (n + m + o); _ -> "bad")
-        compLeftRound = runMorphism CompAssocR (runMorphism CompAssocL compLeft)
-        result = runMorphism CompAssocL compLeft
-        result' = runMorphism CompAssocL compLeftRound
-    assert "compAssocR . compAssocL (via CompAssocL)" $
-      case (result, result') of
-        (EC (i, h) k, EC (i', h') k') ->
-          let posEq = i == i' && all (\n -> fst (h (Right n)) == fst (h' (Right n))) [1, 2, 3]
-              hangEq = all (\(n, m) -> snd (h (Right n)) (Right m) == snd (h' (Right n)) (Right m)) [(n, m) | n <- [1, 2], m <- [3, 4]]
-              dirEq = all (\(n, m, o) -> k (Right n, (Right m, Right o)) == k' (Right n, (Right m, Right o))) [(n, m, o) | n <- [1, 2], m <- [3, 4], o <- [5, 6]]
-           in posEq && hangEq && dirEq
-
-  do
-    -- Associator round-trip on the right-associated side.
-    let compRight :: Eval ('Comp (Mono Int Int) ('Comp (Mono Int Int) (Mono Int Int))) String
-        compRight =
-          EC
-            ( (5, ()),
-              \case
-                Right n -> ((n + 1, ()), \case Right m -> (n + m, ()); Left v -> absurd v)
-                Left v -> absurd v
-            )
-            (\case (Right n, (Right m, Right o)) -> show (n + m + o); _ -> "bad")
-        compRightRound = runMorphism CompAssocL (runMorphism CompAssocR compRight)
-        result = runMorphism CompAssocR compRight
-        result' = runMorphism CompAssocR compRightRound
-    assert "compAssocL . compAssocR (via CompAssocR)" $
-      case (result, result') of
-        (EC ((i, f), g) k, EC ((i', f'), g') k') ->
-          let posEq = i == i' && all (\n -> f (Right n) == f' (Right n)) [1, 2, 3]
-              midEq = all (\(n, m) -> g (Right n, Right m) == g' (Right n, Right m)) [(n, m) | n <- [1, 2], m <- [3, 4]]
-              dirEq = all (\(n, m, o) -> k ((Right n, Right m), Right o) == k' ((Right n, Right m), Right o)) [(n, m, o) | n <- [1, 2], m <- [3, 4], o <- [5, 6]]
-           in posEq && midEq && dirEq
-
-  do
-    -- Functorial action of the composition product on monomial morphisms.
-    let compMono :: Eval ('Comp (Mono Int Int) (Mono Int Int)) Int
-        compMono =
-          EC
-            ((1, ()), \case Right n -> (n * 2, ()); Left v -> absurd v)
-            (\case (Right n, Right m) -> n + m; _ -> 0)
-        result = runMorphism (CompT transLens1 transLens2) compMono
-    assert "CompT functoriality" $
-      case result of
-        EC ((b, ()), hang) k ->
-          let (d, ()) = hang (Right 5)
-           in b == 2 && d == 5 * 2 - 2 + 10 && k (Right 5, Right 7) == 5 + 7 - 11
-
-  ----------------------------------------------------------------------
   -- Phase 4: string diagrams over the Int corridor
   ----------------------------------------------------------------------
   putStrLn "Phase 4: string diagrams over the Int corridor"
@@ -545,16 +352,16 @@ main = do
 
   do
     -- Sequential composition of causal boxes matches lens composition.
-    let f = lens (+ 1) (\_ d -> d - 1) :: Morphism (Mono Int Int) (Mono Int Int)
-        g = lens (* 10) (\_ d -> d + 5) :: Morphism (Mono Int Int) (Mono Int Int)
+    let f = lens (+ 1) (\_ d -> d - 1) :: Lens Int Int Int Int
+        g = lens (* 10) (\_ d -> d + 5) :: Lens Int Int Int Int
     assert "thenD on boxes" $
       runDiagram (box f `thenD` box g) (7 :: Int, 100 :: Int)
-        == runDiagram (box (Compose g f)) (7, 100)
+        == runDiagram (box (composeLens g f)) (7, 100)
 
   do
     -- Two boxes side by side act independently.
-    let f = lens (+ 1) (\_ d -> d - 1) :: Morphism (Mono Int Int) (Mono Int Int)
-        g = lens (* 2) (\_ d -> d `div` 2) :: Morphism (Mono Int Int) (Mono Int Int)
+    let f = lens (+ 1) (\_ d -> d - 1) :: Lens Int Int Int Int
+        g = lens (* 2) (\_ d -> d `div` 2) :: Lens Int Int Int Int
     assert "beside" $
       runDiagram (beside (box f) (box g)) ((1, 3), (10, 20)) == ((9, 10), (2, 6))
 
@@ -614,7 +421,7 @@ main = do
 
   do
     -- The DSL is a deep embedding: skeleton extracts the drawing syntax.
-    let f = lens (+ 1) (\_ d -> d - 1) :: Morphism (Mono Int Int) (Mono Int Int)
+    let f = lens (+ 1) (\_ d -> d - 1) :: Lens Int Int Int Int
     assert "skeleton wire" $ skeleton wire == SWire
     assert "skeleton box" $ skeleton (box f) == SBox "box" 1 1
     assert "skeleton labelled box" $ skeleton (boxLabelled "f" f) == SBox "f" 1 1
@@ -684,7 +491,7 @@ main = do
         (SThenD (SBox "f" 1 1) (SThenD (SBox "g" 1 1) SWire))
 
   ----------------------------------------------------------------------
-  -- Phase 5: profunctor optics — prisms
+  -- Phase 5: profunctor optics — prisms (diagrams' own prism box)
   ----------------------------------------------------------------------
   putStrLn "Phase 5: profunctor optics — prisms"
   do
@@ -693,22 +500,6 @@ main = do
         match = \case Left n -> Left n; Right s -> Right (Right s)
         build :: Int -> Either Int String
         build = Left
-        p ::
-          Morphism
-            (Mono (Either Int String) (Either Int String))
-            ('Sum (Mono Int Int) (Mono (Either Int String) (Either Int String)))
-        p = prism match build
-    assert "prism build-match: match (build a) == Left a" $
-      prismMatch p (build 7) == Left (7 :: Int)
-    assert "prism match-build: either build identity (prismMatch p s) == s" $
-      all
-        (\s -> either build id (prismMatch p s) == s)
-        [Left 7 :: Either Int String, Right "hello"]
-
-  do
-    -- The same prism as a string-diagram box.
-    let match = \case Left n -> Left n; Right s -> Right (Right s) :: Either Int (Either Int String)
-        build = Left :: Int -> Either Int String
         pb = prismBox match build
     -- Build, then match: forward output is the focused branch.
     assert "prismBox build then match" $
@@ -729,22 +520,22 @@ main = do
   putStrLn "Phase 6: body / process bridge"
   do
     let sumCell :: Moore (,) Int (->) Int Int
-        sumCell = cellFromEval $ \s -> EP (EK s, EE (\o -> s + o))
+        sumCell = cellFromEval $ \s -> EM s (\o -> s + o)
     assert "processFromSeed sum" $ iterateDiag sumCell 0 [1, 2, 3, 4] == [1, 3, 6, 10]
 
   do
     let countCell :: Moore (,) Int (->) () Int
-        countCell = cellFromEval $ \s -> EP (EK s, EE (\() -> s + 1))
+        countCell = cellFromEval $ \s -> EM s (\() -> s + 1)
     assert "processFromSeed count" $ iterateDiag countCell 0 [(), (), ()] == [1, 2, 3]
 
   do
     let sumCell :: Moore (,) Int (->) Int Int
-        sumCell = cellFromEval $ \s -> EP (EK s, EE (\o -> s + o))
+        sumCell = cellFromEval $ \s -> EM s (\o -> s + o)
     assert "iterateDiag sum" $ iterateDiag sumCell 0 [1, 2, 3, 4] == [1, 3, 6, 10]
 
   do
     let countCell :: Moore (,) Int (->) () Int
-        countCell = cellFromEval $ \s -> EP (EK s, EE (\() -> s + 1))
+        countCell = cellFromEval $ \s -> EM s (\() -> s + 1)
     assert "iterateDiag count" $ iterateDiag countCell 0 [(), (), ()] == [1, 2, 3]
 
   do
@@ -753,9 +544,9 @@ main = do
     -- Converting a body to a process via processFromSeed and scanning it
     -- yields the same output stream as iterateDiag.
     let sumCell :: Moore (,) Int (->) Int Int
-        sumCell = cellFromEval $ \s -> EP (EK s, EE (\o -> s + o))
+        sumCell = cellFromEval $ \s -> EM s (\o -> s + o)
         countCell :: Moore (,) Int (->) () Int
-        countCell = cellFromEval $ \s -> EP (EK s, EE (\() -> s + 1))
+        countCell = cellFromEval $ \s -> EM s (\() -> s + 1)
     assert "K1 processFromSeed agrees with iterateDiag (sum)" $
       drop 1 (scanM 0 sumCell [1, 2, 3, 4]) == iterateDiag sumCell 0 [1, 2, 3, 4]
     assert "K1 processFromSeed agrees with iterateDiag (count)" $
@@ -768,7 +559,7 @@ main = do
     -- depend on the current input direction.  The elimination at (s, i)
     -- pairs the next state commit sys (s, i) with the output emit sys s.
     let sys :: Moore (,) Int (->) Int Int
-        sys = cellFromEval $ \s -> EP (EK s, EE (\o -> s + o))
+        sys = cellFromEval $ \s -> EM s (\o -> s + o)
         pos1 = emit sys 5 -- output half of the elimination at (5, 10)
         pos2 = emit sys 5 -- output half of the elimination at (5, 20)
         pos3 = emit sys 7 -- output half of the elimination at (7, 10)
@@ -818,7 +609,7 @@ main = do
   ----------------------------------------------------------------------
   do
     let sys :: Moore (,) Int (->) Int Int
-        sys = cellFromEval $ \s -> EP (EK (s * 2), EE (\i -> s + i))
+        sys = cellFromEval $ \s -> EM (s * 2) (\i -> s + i)
         body = case sys of Channel c e -> Channel c (Const . snd . e)
         inputs = [-5 .. 5]
         states = [-2 .. 5]
@@ -842,7 +633,7 @@ main = do
 
     -- The other direction of the iso: build a lens directly, round-trip
     -- through a cell, and compare on positions and directions.
-    let m :: Morphism (Mono Int Int) (Mono Int Int)
+    let m :: Lens Int Int Int Int
         m = lens (\s -> s * 2) (\s i -> s + i)
         m' = bodyAsLens (lensAsBody m)
         roundTripLensOk s =
@@ -864,7 +655,7 @@ main = do
   ----------------------------------------------------------------------
   do
     let sys :: Moore (,) Int (->) Int Int
-        sys = cellFromEval $ \s -> EP (EK s, EE (\i -> s + i))
+        sys = cellFromEval $ \s -> EM s (\i -> s + i)
         s0 = 0
         xs = [1, 2, 3] :: [Int]
         ys = [4, 5] :: [Int]
@@ -944,291 +735,6 @@ main = do
     let nonContractiveClosed :: DiffP Double Double Double
         nonContractiveClosed = monoPost . traceDiffPD 0.0 1e-12 50 (diffPMono g4Step) . monoPre
     assertError "T3 rejects |J| >= 1" (fst (runDiffP nonContractiveClosed 2.0 0.0))
-
-  ----------------------------------------------------------------------
-  -- Phase 8: naturality of runMorphism (Spivak O2)
-  ----------------------------------------------------------------------
-  putStrLn "Phase 8: naturality of runMorphism"
-  do
-    -- Id: identity morphism commutes with fmap trivially.
-    let v = EY 5 :: Eval 'Y Int
-    assert "Id naturality" $
-      evalNetEq [()] (fmap show (runMorphism Id v)) (runMorphism Id (fmap show v))
-
-  do
-    -- ConstMap: covariant embedding of a function into constants.
-    let m = ConstMap (+ 1) :: Morphism ('Konst Int) ('Konst Int)
-        v = EK 5 :: Eval ('Konst Int) Int
-    assert "ConstMap naturality" $
-      evalNetEq [] (fmap show (runMorphism m v)) (runMorphism m (fmap show v))
-
-  do
-    -- ExpMap: contravariant embedding of a function into exponentials.
-    let m = ExpMap (+ 1) :: Morphism ('Exp Int) ('Exp Int)
-        v = EE (* 2) :: Eval ('Exp Int) Int
-    assert "ExpMap naturality" $
-      evalNetEq [0, 1, 2] (fmap show (runMorphism m v)) (runMorphism m (fmap show v))
-
-  do
-    -- Compose: naturality is preserved under composition.
-    let f = ConstMap (+ 1) :: Morphism ('Konst Int) ('Konst Int)
-        g = ConstMap (* 2) :: Morphism ('Konst Int) ('Konst Int)
-        m = Compose f g
-        v = EK 5 :: Eval ('Konst Int) Int
-    assert "Compose naturality" $
-      evalNetEq [] (fmap show (runMorphism m v)) (runMorphism m (fmap show v))
-
-  do
-    -- Par: functorial action on product factors.
-    let m =
-          Par (ConstMap (+ 1)) (ExpMap (* 2)) ::
-            Morphism ('Prod ('Konst Int) ('Exp Int)) ('Prod ('Konst Int) ('Exp Int))
-        v = EP (EK 5, EE (+ 10)) :: Eval ('Prod ('Konst Int) ('Exp Int)) Int
-    assert "Par naturality" $
-      evalNetEq
-        [Right 0, Right 1, Right 2]
-        (fmap show (runMorphism m v))
-        (runMorphism m (fmap show v))
-
-  do
-    -- Inl: left injection into a coproduct.
-    let m = Inl :: Morphism ('Konst Int) ('Sum ('Konst Int) ('Konst String))
-        v = EK 5 :: Eval ('Konst Int) Int
-    assert "Inl naturality" $
-      case (fmap show (runMorphism m v), runMorphism m (fmap show v)) of
-        (ES (Left (EK a)), ES (Left (EK b))) -> a == b
-        _ -> False
-
-  do
-    -- Inr: right injection into a coproduct.
-    let m = Inr :: Morphism ('Konst String) ('Sum ('Konst Int) ('Konst String))
-        v = EK "hi" :: Eval ('Konst String) Int
-    assert "Inr naturality" $
-      case (fmap show (runMorphism m v), runMorphism m (fmap show v)) of
-        (ES (Right (EK a)), ES (Right (EK b))) -> a == b
-        _ -> False
-
-  do
-    -- Case: coproduct elimination.
-    let m =
-          Case (ConstMap (+ 1)) (ConstMap length) ::
-            Morphism ('Sum ('Konst Int) ('Konst String)) ('Konst Int)
-        v = ES (Left (EK 5)) :: Eval ('Sum ('Konst Int) ('Konst String)) Int
-    assert "Case naturality" $
-      evalNetEq [] (fmap show (runMorphism m v)) (runMorphism m (fmap show v))
-
-  do
-    -- Fst: first projection.
-    let m = Fst :: Morphism ('Prod ('Konst Int) ('Konst String)) ('Konst Int)
-        v = EP (EK 5, EK "x") :: Eval ('Prod ('Konst Int) ('Konst String)) Int
-    assert "Fst naturality" $
-      evalNetEq [] (fmap show (runMorphism m v)) (runMorphism m (fmap show v))
-
-  do
-    -- Snd: second projection.
-    let m = Snd :: Morphism ('Prod ('Konst Int) ('Konst String)) ('Konst String)
-        v = EP (EK 5, EK "x") :: Eval ('Prod ('Konst Int) ('Konst String)) Int
-    assert "Snd naturality" $
-      evalNetEq [] (fmap show (runMorphism m v)) (runMorphism m (fmap show v))
-
-  do
-    -- Pair: pairing of morphisms into a product.
-    let m = Pair Fst Snd :: Morphism ('Prod ('Konst Int) ('Konst String)) ('Prod ('Konst Int) ('Konst String))
-        v = EP (EK 5, EK "x") :: Eval ('Prod ('Konst Int) ('Konst String)) Int
-    assert "Pair naturality" $
-      evalNetEq
-        []
-        (fmap show (runMorphism m v))
-        (runMorphism m (fmap show v))
-
-  do
-    -- Constant: constant morphism.
-    let m = Constant 7 :: Morphism 'Y ('Konst Int)
-        v = EY 5 :: Eval 'Y Int
-    assert "Constant naturality" $
-      evalNetEq [] (fmap show (runMorphism m v)) (runMorphism m (fmap show v))
-
-  do
-    -- Depend: copower universal property (position-dependent lens).
-    let m =
-          Depend (\a -> ConstMap (+ a)) ::
-            Morphism ('Prod ('Konst Int) ('Konst Int)) ('Konst Int)
-        v = EP (EK 3, EK 5) :: Eval ('Prod ('Konst Int) ('Konst Int)) Int
-    assert "Depend naturality" $
-      evalNetEq [] (fmap show (runMorphism m v)) (runMorphism m (fmap show v))
-
-  do
-    -- TensorAssocL: left associator for Dirichlet tensor.
-    -- Source direction space is ((Int, Bool), String); target is (Int, (Bool, String)).
-    let m =
-          TensorAssocL ::
-            Morphism
-              ('PTensor ('PTensor ('Exp Int) ('Exp Bool)) ('Exp String))
-              ('PTensor ('Exp Int) ('PTensor ('Exp Bool) ('Exp String)))
-        v =
-          ET (((), ()), ()) (\((n, b), s) -> (n, b, s)) ::
-            Eval ('PTensor ('PTensor ('Exp Int) ('Exp Bool)) ('Exp String)) (Int, Bool, String)
-    assert "TensorAssocL naturality" $
-      evalNetEq
-        [(0, (True, "a")), (1, (False, "b"))]
-        (fmap show (runMorphism m v))
-        (runMorphism m (fmap show v))
-
-  do
-    -- TensorAssocR: right associator for Dirichlet tensor.
-    -- Source direction space is (Int, (Bool, String)); target is ((Int, Bool), String).
-    let m =
-          TensorAssocR ::
-            Morphism
-              ('PTensor ('Exp Int) ('PTensor ('Exp Bool) ('Exp String)))
-              ('PTensor ('PTensor ('Exp Int) ('Exp Bool)) ('Exp String))
-        v =
-          ET ((), ((), ())) (\(n, (b, s)) -> (n, b, s)) ::
-            Eval ('PTensor ('Exp Int) ('PTensor ('Exp Bool) ('Exp String))) (Int, Bool, String)
-    assert "TensorAssocR naturality" $
-      evalNetEq
-        [((0, True), "a"), ((1, False), "b")]
-        (fmap show (runMorphism m v))
-        (runMorphism m (fmap show v))
-
-  do
-    -- TensorBraid: symmetry for Dirichlet tensor.
-    -- Result direction space is (Bool, Int).
-    let m = TensorBraid :: Morphism ('PTensor ('Exp Int) ('Exp Bool)) ('PTensor ('Exp Bool) ('Exp Int))
-        v = ET ((), ()) (\(n, b) -> (n, b)) :: Eval ('PTensor ('Exp Int) ('Exp Bool)) (Int, Bool)
-    assert "TensorBraid naturality" $
-      evalNetEq
-        [(True, 0), (False, 1)]
-        (fmap show (runMorphism m v))
-        (runMorphism m (fmap show v))
-
-  do
-    -- ParT: functorial action of tensor on monomials.
-    let m =
-          ParT intLens negLens ::
-            Morphism ('PTensor (Mono Int Int) (Mono Int Int)) ('PTensor (Mono Int String) (Mono Int Int))
-        v =
-          ET ((5, ()), (3, ())) (\(d1, d2) -> (monoDir d1, monoDir d2)) ::
-            Eval ('PTensor (Mono Int Int) (Mono Int Int)) (Int, Int)
-    assert "ParT naturality" $
-      evalNetEq
-        [(Right 2, Right 4), (Right 0, Right 1)]
-        (fmap show (runMorphism m v))
-        (runMorphism m (fmap show v))
-
-  do
-    -- CompUnitL: left unitor for composition product.
-    let m = CompUnitL :: Morphism ('Comp 'Y (Mono Int Int)) (Mono Int Int)
-        v =
-          EC ((), const (5, ())) (\((), d) -> monoDir d + 1) ::
-            Eval ('Comp 'Y (Mono Int Int)) Int
-    assert "CompUnitL naturality" $
-      evalNetEq
-        [Right 0, Right 7]
-        (fmap show (runMorphism m v))
-        (runMorphism m (fmap show v))
-
-  do
-    -- CompUnitL': inverse left unitor for composition product.
-    let m = CompUnitL' :: Morphism (Mono Int Int) ('Comp 'Y (Mono Int Int))
-        v = EP (EK 5, EE (+ 1)) :: Eval (Mono Int Int) Int
-    assert "CompUnitL' naturality" $
-      case (fmap show (runMorphism m v), runMorphism m (fmap show v)) of
-        (EC ((), hang) k, EC ((), hang') k') ->
-          hang () == hang' ()
-            && all (\n0 -> k ((), Right n0) == k' ((), Right n0)) [0, 3]
-
-  do
-    -- CompUnitR: right unitor for composition product.
-    let m = CompUnitR :: Morphism ('Comp (Mono Int Int) 'Y) (Mono Int Int)
-        v =
-          EC ((5, ()), const ()) (\(d, ()) -> monoDir d + 1) ::
-            Eval ('Comp (Mono Int Int) 'Y) Int
-    assert "CompUnitR naturality" $
-      evalNetEq
-        [Right 0, Right 7]
-        (fmap show (runMorphism m v))
-        (runMorphism m (fmap show v))
-
-  do
-    -- CompUnitR': inverse right unitor for composition product.
-    let m = CompUnitR' :: Morphism (Mono Int Int) ('Comp (Mono Int Int) 'Y)
-        v = EP (EK 5, EE (+ 1)) :: Eval (Mono Int Int) Int
-    assert "CompUnitR' naturality" $
-      case (fmap show (runMorphism m v), runMorphism m (fmap show v)) of
-        (EC ((n, ()), hang) k, EC ((n', ()), hang') k') ->
-          n == n'
-            && hang (Right 0) == hang' (Right 0)
-            && all (\n0 -> k (Right n0, ()) == k' (Right n0, ())) [0, 3]
-
-  do
-    -- CompAssocL: left associator for composition product.
-    -- Result direction space is (Int, (Int, Int)); positions are unit-valued.
-    let m =
-          CompAssocL ::
-            Morphism
-              ('Comp ('Comp ('Exp Int) ('Exp Int)) ('Exp Int))
-              ('Comp ('Exp Int) ('Comp ('Exp Int) ('Exp Int)))
-        v =
-          EC (((), const ()), const ()) (\((n, q), o) -> n + q + o) ::
-            Eval ('Comp ('Comp ('Exp Int) ('Exp Int)) ('Exp Int)) Int
-    assert "CompAssocL naturality" $
-      case (fmap show (runMorphism m v), runMorphism m (fmap show v)) of
-        (EC ((), hang) k, EC ((), hang') k') ->
-          let posEq ((), f) ((), g) = f 0 == g 0 && f 1 == g 1
-           in posEq (hang 1) (hang' 1)
-                && posEq (hang 10) (hang' 10)
-                && all (\(n, (q, o)) -> k (n, (q, o)) == k' (n, (q, o))) [(1, (2, 3)), (10, (20, 30))]
-
-  do
-    -- CompAssocR: right associator for composition product.
-    -- Result direction space is ((Int, Int), Int); positions are unit-valued.
-    let m =
-          CompAssocR ::
-            Morphism
-              ('Comp ('Exp Int) ('Comp ('Exp Int) ('Exp Int)))
-              ('Comp ('Comp ('Exp Int) ('Exp Int)) ('Exp Int))
-        v =
-          EC ((), \_ -> ((), \_ -> ())) (\(n, (q, o)) -> n + q + o) ::
-            Eval ('Comp ('Exp Int) ('Comp ('Exp Int) ('Exp Int))) Int
-    assert "CompAssocR naturality" $
-      case (fmap show (runMorphism m v), runMorphism m (fmap show v)) of
-        (EC (((), _hangInner), _hangOuter) k, EC (((), _hangInner'), _hangOuter') k') ->
-          -- Positions are unit-valued; only the direction function matters.
-          all (\((n, q), o) -> k ((n, q), o) == k' ((n, q), o)) [((1, 2), 3), ((10, 20), 30)]
-
-  do
-    -- CompT: functorial action of composition product on monomials.
-    let m' =
-          CompT transLens1 transLens2 ::
-            Morphism ('Comp (Mono Int Int) (Mono Int Int)) ('Comp (Mono Int Int) (Mono Int Int))
-        v =
-          EC ((1, ()), \_ -> (2, ())) (\(d1, d2) -> monoDir d1 + monoDir d2) ::
-            Eval ('Comp (Mono Int Int) (Mono Int Int)) Int
-    assert "CompT naturality" $
-      case (fmap show (runMorphism m' v), runMorphism m' (fmap show v)) of
-        (EC ((n, ()), hang) k, EC ((n', ()), hang') k') ->
-          n == n'
-            && hang (Right 5) == hang' (Right 5)
-            && k (Right 5, Right 7) == k' (Right 5, Right 7)
-
-  do
-    -- Prism: co-lens / sum matcher.
-    let match :: Either Int String -> Either Int (Either Int String)
-        match = \case Left n -> Left n; Right s -> Right (Right s)
-        build :: Int -> Either Int String
-        build = Left
-        m =
-          Prism match build ::
-            Morphism (Mono (Either Int String) (Either Int String)) ('Sum (Mono Int Int) (Mono (Either Int String) (Either Int String)))
-        v =
-          EP (EK (Left 5), EE (either id length)) ::
-            Eval (Mono (Either Int String) (Either Int String)) Int
-    assert "Prism naturality" $
-      case (fmap show (runMorphism m v), runMorphism m (fmap show v)) of
-        (ES (Left (EP (EK a, EE f))), ES (Left (EP (EK b, EE g)))) ->
-          a == b && f 7 == g 7
-        _ -> False
 
   ----------------------------------------------------------------------
   -- Phase 7: string-diagram structural oracles
