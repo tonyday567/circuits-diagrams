@@ -68,7 +68,7 @@ library
     directory >=1.3 && <1.4,
     filepath >=1.4 && <1.6,
     numhask >=0.14 && <0.15,
-    optics-core >=0.4 && <0.5,
+    optics-core >=0.4 && <0.6,
     text >=1.2 && <2.2,
 
 executable circuits-diagrams-axioma
