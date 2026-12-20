@@ -49,9 +49,9 @@ library
     Circuit.Diagram
     Circuit.Diagram.Hyper
     Circuit.Mermaid
-    Circuit.Poly.DiffP
-    Circuit.Poly.Int
-    Circuit.Poly.StringDiagram
+    Circuit.Uniform.DiffP
+    Circuit.Uniform.Int
+    Circuit.Uniform.StringDiagram
     Strings.Svg
     Strings.Svg.Examples
     Strings.Svg.Layout
@@ -83,10 +83,10 @@ executable circuits-diagrams-axioma
     circuits-diagrams,
     circuits-diff,
 
-executable circuits-diagrams-mono-axioma
+executable circuits-diagrams-uniform-axioma
   import: ghc-options-stanza
   default-language: GHC2024
-  main-is: mono-axioma.hs
+  main-is: uniform-axioma.hs
   hs-source-dirs: app
   build-depends:
     base,

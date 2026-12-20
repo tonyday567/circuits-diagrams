@@ -20,8 +20,8 @@ module Strings.Svg.Examples
 where
 
 import Chart
-import Circuit.Poly qualified as Poly
-import Circuit.Poly.StringDiagram (SDiagram (..), boxLabelled, skeleton)
+import Circuit.Channel qualified as Channel
+import Circuit.Uniform.StringDiagram (SDiagram (..), boxLabelled, skeleton)
 import Data.Text (pack)
 import Optics.Core
 import Strings.Svg.Layout
@@ -33,7 +33,7 @@ import Prelude
 
 -- | Tiny labelled identity box (types discarded after 'skeleton').
 boxF :: String -> SDiagram
-boxF lbl = skeleton (boxLabelled lbl (Poly.lens id (\_ da -> da)))
+boxF lbl = skeleton (boxLabelled lbl (Channel.lens id (\_ da -> da)))
 
 -- | @a = b = c = …@ as a single row of layouts.
 rowEquals :: [Layout] -> Layout

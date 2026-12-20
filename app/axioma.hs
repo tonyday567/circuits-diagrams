@@ -7,7 +7,7 @@ module Main (main) where
 
 import Chart qualified
 import Circuit.Category (id, (.))
-import Circuit.Channel (Body, Channel (..), Moore, scanM)
+import Circuit.Channel (Body, Channel (..), Lens, Moore, applyLens, composeLens, lens, scanM)
 import Circuit.Diagram.Hyper
   ( BoundaryEnd (..),
     HyperGraph (..),
@@ -19,8 +19,9 @@ import Circuit.Diagram.Hyper
     normalise,
   )
 import Circuit.Diff.Param (DiffP (..), splitP)
-import Circuit.Poly
-import Circuit.Poly.DiffP
+import Circuit.Tensor (Const (..))
+import Circuit.Uniform (Dir, Dirichlet, Eval (At), Pos, Uniform)
+import Circuit.Uniform.DiffP
   ( diffPAsFamily,
     diffPAt,
     diffPFromFamily,
@@ -28,7 +29,7 @@ import Circuit.Poly.DiffP
     traceDiffPD,
     traceDiffPMatrix,
   )
-import Circuit.Poly.StringDiagram
+import Circuit.Uniform.StringDiagram
   ( Diagram,
     SDiagram (..),
     assoc,
@@ -54,7 +55,6 @@ import Circuit.Poly.StringDiagram
     unitR',
     wire,
   )
-import Circuit.Tensor (Const (..))
 import Control.Exception (ErrorCall, evaluate, try)
 import Data.List (scanl')
 import Data.Void (absurd)
@@ -79,19 +79,17 @@ assertError msg action = do
       putStrLn ("  FAIL " ++ msg)
       exitFailure
 
-bodyAsLens :: Body (,) Const ch ch (->) i o -> Lens ch ch o i
+bodyAsLens :: Body (,) Const ch ch (->) i o -> Lens ch ch (->) i o
 bodyAsLens (Channel k e) = lens (payload . e) (curry k)
 
-lensAsBody :: Lens ch ch o i -> Body (,) Const ch ch (->) i o
+lensAsBody :: Lens ch ch (->) i o -> Body (,) Const ch ch (->) i o
 lensAsBody m = Channel (\(s, i) -> snd (applyLens m s) i) (Const . fst . applyLens m)
 
--- | Runners for cells over the monomial interface. A cell's commit is the old
+-- | Runners for cells over the uniform interface. A cell's commit is the old
 -- absorb and its emit the old observe; the initial channel is explicit at the
 -- canonical runner boundary.
-cellFromEval :: (s -> Eval (Mono i o) s) -> Moore (,) s (->) i o
-cellFromEval f = Channel k (((),) . o)
-  where
-    (k, o) = evalAsCell f
+cellFromEval :: (s -> Eval (Uniform i o) s) -> Moore (,) s (->) i o
+cellFromEval f = Channel (\(s, i) -> case f s of At _ g -> g i) (\s -> ((), case f s of At p _ -> p))
 
 iterateDiag :: Moore (,) s (->) i o -> s -> [i] -> [o]
 iterateDiag sys s0 = drop 1 . scanM s0 sys
@@ -110,16 +108,16 @@ ptApprox (Chart.Point x1 y1) (Chart.Point x2 y2) = approx x1 x2 && approx y1 y2
 ptsApprox :: [Chart.Point Double] -> [Chart.Point Double] -> Bool
 ptsApprox ps qs = length ps == length qs && and (zipWith ptApprox ps qs)
 
--- | Compare two monomial morphisms by applying them at a concrete position
+-- | Compare two function-corner lenses by applying them at a concrete position
 -- and checking both the output position and pullback at sample cotangents.
-monoEq ::
+lensEq ::
   (Eq b, Eq da) =>
-  Lens a da b db ->
-  Lens a da b db ->
+  Lens a da (->) db b ->
+  Lens a da (->) db b ->
   a ->
   [db] ->
   Bool
-monoEq f g a dbs =
+lensEq f g a dbs =
   let (b1, put1) = applyLens f a
       (b2, put2) = applyLens g a
    in b1 == b2 && all (\db -> put1 db == put2 db) dbs
@@ -138,40 +136,40 @@ diffPEq d1 d2 p a dbs =
       (b2, back2) = runDiffP d2 p a
    in b1 == b2 && all (\db -> back1 db == back2 db) dbs
 
--- | Concrete monomial lenses for oracles.
+-- | Concrete function-corner lenses for oracles.
 --
 -- intLens: show an Int, put adds the cotangent to the source.
-intLens :: Lens Int Int String Int
+intLens :: Lens Int Int (->) Int String
 intLens = lens show (\n d -> n + d)
 
 -- transLens1: translate by 1. Bijection, so well-behaved.
-transLens1 :: Lens Int Int Int Int
+transLens1 :: Lens Int Int (->) Int Int
 transLens1 = lens (+ 1) (\_ d -> d - 1)
 
 -- transLens2: translate by 10.
-transLens2 :: Lens Int Int Int Int
+transLens2 :: Lens Int Int (->) Int Int
 transLens2 = lens (+ 10) (\_ d -> d - 10)
 
 -- negLens: negate. Bijection.
-negLens :: Lens Int Int Int Int
+negLens :: Lens Int Int (->) Int Int
 negLens = lens negate (\_ d -> negate d)
 
 -- | Identity lens used for the composition laws.
-idLens :: Lens a b a b
+idLens :: Lens a b (->) b a
 idLens = lens id (\_ b -> b)
 
--- | Embed a parameterised lens @(s, i) -> (s, o)@ as a monomial-typed step.
--- With plain Mono positions and directions this is the same type.
-diffPMono :: DiffP p (s, i) (s, o) -> DiffP p (s, Dir (Mono i o)) (s, Pos (Mono i o))
-diffPMono = id
+-- | Embed a parameterised lens @(s, i) -> (s, o)@ as a uniform-typed step.
+-- With plain Uniform positions and directions this is the same type.
+diffPUniform :: DiffP p (s, i) (s, o) -> DiffP p (s, Dir (Uniform i o)) (s, Pos (Uniform i o))
+diffPUniform = id
 
--- | Structural pre-map: inject an ordinary input into the monomial direction.
-monoPre :: (Num p) => DiffP p i (Dir (Mono i o))
-monoPre = DiffP $ \_ i -> (i, \di -> (di, 0))
+-- | Structural pre-map: inject an ordinary input into the uniform direction.
+uniformPre :: (Num p) => DiffP p i (Dir (Uniform i o))
+uniformPre = DiffP $ \_ i -> (i, \di -> (di, 0))
 
--- | Structural post-map: project the monomial position onto the ordinary output.
-monoPost :: (Num p) => DiffP p (Pos (Mono i o)) o
-monoPost = DiffP $ \_ o -> (o, \do' -> (do', 0))
+-- | Structural post-map: project the uniform position onto the ordinary output.
+uniformPost :: (Num p) => DiffP p (Pos (Uniform i o)) o
+uniformPost = DiffP $ \_ o -> (o, \do' -> (do', 0))
 
 -- | Contractive step used in G4b/G4c: s' = p·s + i, o = s'.
 g4Step :: DiffP Double (Double, Double) (Double, Double)
@@ -188,7 +186,7 @@ g4Step = DiffP $ \p (s, i) ->
 
 -- | Closed G4b system via star trace.
 g4bClosed :: DiffP Double Double Double
-g4bClosed = monoPost . traceDiffPD 0.0 1e-12 200 (diffPMono g4Step) . monoPre
+g4bClosed = uniformPost . traceDiffPD 0.0 1e-12 200 (diffPUniform g4Step) . uniformPre
 
 -- | Run a parameterised step over a finite prefix, returning the output trace
 -- and the parameter gradient accumulated from the supplied output cotangents.
@@ -238,7 +236,7 @@ ewmaStep = DiffP $ \alpha (s, i) ->
 
 main :: IO ()
 main = do
-  putStrLn "Circuit.Poly oracle tests"
+  putStrLn "Circuit.Uniform oracle tests"
 
   ----------------------------------------------------------------------
   -- Phase 1: lens laws
@@ -258,15 +256,15 @@ main = do
       s'' == snd (applyLens transLens1 s) v'
 
   ----------------------------------------------------------------------
-  -- Phase 1: category laws on monomial lenses
+  -- Phase 1: category laws on function-corner lenses
   ----------------------------------------------------------------------
   putStrLn "Phase 1: category laws"
   do
     let a = 40 :: Int
     assert "identity left: id . f == f" $
-      monoEq (composeLens idLens intLens) intLens a [0, 1, 5]
+      lensEq (composeLens idLens intLens) intLens a [0, 1, 5]
     assert "identity right: f . id == f" $
-      monoEq (composeLens intLens idLens) intLens a [0, 1, 5]
+      lensEq (composeLens intLens idLens) intLens a [0, 1, 5]
 
   do
     let a = 40 :: Int
@@ -274,26 +272,26 @@ main = do
         g = transLens2
         h = negLens
     assert "associativity: (h . g) . f == h . (g . f)" $
-      monoEq (composeLens (composeLens h g) f) (composeLens h (composeLens g f)) a [0, 1, 5]
+      lensEq (composeLens (composeLens h g) f) (composeLens h (composeLens g f)) a [0, 1, 5]
 
   ----------------------------------------------------------------------
   -- Phase 1: Dirichlet tensor (derived)
   ----------------------------------------------------------------------
   putStrLn "Phase 1: Dirichlet tensor (derived)"
   do
-    -- PTensor of two monos is Mono of the paired interfaces: both heads fire.
+    -- Dirichlet of two uniforms is Uniform of the paired interfaces: both heads fire.
     let v =
-          EM ((), "o") (\(n, c) -> show n ++ [c]) ::
-            Eval (PTensor (Mono Int ()) (Mono Char String)) String
-    assert "PTensor positions and directions pair" $ case tensorMono v of
-      EM p k -> p == ((), "o") && k (2, 'a') == "2a"
+          At ((), "o") (\(n, c) -> show n ++ [c]) ::
+            Eval (Dirichlet (Uniform Int ()) (Uniform Char String)) String
+    assert "Dirichlet positions and directions pair" $ case v of
+      At p k -> p == ((), "o") && k (2, 'a') == "2a"
 
   do
     let twoHead =
           Channel (\((s1, s2), (d1, d2)) -> (s1 + d1, s2 + d2)) (\(s1, s2) -> ((), (s1, s2))) ::
-            MooreP (,) (Int, Int) (->) (PTensor (Mono Int Int) (Mono Int Int))
-    assert "tensor Moore fires both heads" $ case moorePAsEval twoHead (1, 10) of
-      EM o k -> o == (1, 10) && k (2, 3) == (3, 13)
+            Moore (,) (Int, Int) (->) (Int, Int) (Int, Int)
+    assert "tensor Moore fires both heads" $ case twoHead of
+      Channel commit emit -> snd (emit (1, 10)) == (1, 10) && commit ((1, 10), (2, 3)) == (3, 13)
 
   ----------------------------------------------------------------------
   -- Phase 2: DiffP bridge as parameter-indexed lens family
@@ -352,16 +350,16 @@ main = do
 
   do
     -- Sequential composition of causal boxes matches lens composition.
-    let f = lens (+ 1) (\_ d -> d - 1) :: Lens Int Int Int Int
-        g = lens (* 10) (\_ d -> d + 5) :: Lens Int Int Int Int
+    let f = lens (+ 1) (\_ d -> d - 1) :: Lens Int Int (->) Int Int
+        g = lens (* 10) (\_ d -> d + 5) :: Lens Int Int (->) Int Int
     assert "thenD on boxes" $
       runDiagram (box f `thenD` box g) (7 :: Int, 100 :: Int)
         == runDiagram (box (composeLens g f)) (7, 100)
 
   do
     -- Two boxes side by side act independently.
-    let f = lens (+ 1) (\_ d -> d - 1) :: Lens Int Int Int Int
-        g = lens (* 2) (\_ d -> d `div` 2) :: Lens Int Int Int Int
+    let f = lens (+ 1) (\_ d -> d - 1) :: Lens Int Int (->) Int Int
+        g = lens (* 2) (\_ d -> d `div` 2) :: Lens Int Int (->) Int Int
     assert "beside" $
       runDiagram (beside (box f) (box g)) ((1, 3), (10, 20)) == ((9, 10), (2, 6))
 
@@ -421,7 +419,7 @@ main = do
 
   do
     -- The DSL is a deep embedding: skeleton extracts the drawing syntax.
-    let f = lens (+ 1) (\_ d -> d - 1) :: Lens Int Int Int Int
+    let f = lens (+ 1) (\_ d -> d - 1) :: Lens Int Int (->) Int Int
     assert "skeleton wire" $ skeleton wire == SWire
     assert "skeleton box" $ skeleton (box f) == SBox "box" 1 1
     assert "skeleton labelled box" $ skeleton (boxLabelled "f" f) == SBox "f" 1 1
@@ -520,22 +518,22 @@ main = do
   putStrLn "Phase 6: body / process bridge"
   do
     let sumCell :: Moore (,) Int (->) Int Int
-        sumCell = cellFromEval $ \s -> EM s (\o -> s + o)
+        sumCell = cellFromEval $ \s -> At s (\o -> s + o)
     assert "processFromSeed sum" $ iterateDiag sumCell 0 [1, 2, 3, 4] == [1, 3, 6, 10]
 
   do
     let countCell :: Moore (,) Int (->) () Int
-        countCell = cellFromEval $ \s -> EM s (\() -> s + 1)
+        countCell = cellFromEval $ \s -> At s (\() -> s + 1)
     assert "processFromSeed count" $ iterateDiag countCell 0 [(), (), ()] == [1, 2, 3]
 
   do
     let sumCell :: Moore (,) Int (->) Int Int
-        sumCell = cellFromEval $ \s -> EM s (\o -> s + o)
+        sumCell = cellFromEval $ \s -> At s (\o -> s + o)
     assert "iterateDiag sum" $ iterateDiag sumCell 0 [1, 2, 3, 4] == [1, 3, 6, 10]
 
   do
     let countCell :: Moore (,) Int (->) () Int
-        countCell = cellFromEval $ \s -> EM s (\() -> s + 1)
+        countCell = cellFromEval $ \s -> At s (\() -> s + 1)
     assert "iterateDiag count" $ iterateDiag countCell 0 [(), (), ()] == [1, 2, 3]
 
   do
@@ -544,9 +542,9 @@ main = do
     -- Converting a body to a process via processFromSeed and scanning it
     -- yields the same output stream as iterateDiag.
     let sumCell :: Moore (,) Int (->) Int Int
-        sumCell = cellFromEval $ \s -> EM s (\o -> s + o)
+        sumCell = cellFromEval $ \s -> At s (\o -> s + o)
         countCell :: Moore (,) Int (->) () Int
-        countCell = cellFromEval $ \s -> EM s (\() -> s + 1)
+        countCell = cellFromEval $ \s -> At s (\() -> s + 1)
     assert "K1 processFromSeed agrees with iterateDiag (sum)" $
       drop 1 (scanM 0 sumCell [1, 2, 3, 4]) == iterateDiag sumCell 0 [1, 2, 3, 4]
     assert "K1 processFromSeed agrees with iterateDiag (count)" $
@@ -559,7 +557,7 @@ main = do
     -- depend on the current input direction.  The elimination at (s, i)
     -- pairs the next state commit sys (s, i) with the output emit sys s.
     let sys :: Moore (,) Int (->) Int Int
-        sys = cellFromEval $ \s -> EM s (\o -> s + o)
+        sys = cellFromEval $ \s -> At s (\o -> s + o)
         pos1 = emit sys 5 -- output half of the elimination at (5, 10)
         pos2 = emit sys 5 -- output half of the elimination at (5, 20)
         pos3 = emit sys 7 -- output half of the elimination at (7, 10)
@@ -605,11 +603,11 @@ main = do
       abs (dp1 - dp1') < 1e-10 && abs (dp2 - dp2') < 1e-10
 
   ----------------------------------------------------------------------
-  -- S1: cell = lens (Moore (,) s i o ≅ Lens s s o i)
+  -- S1: cell = lens (Moore (,) s (->) i o ≅ Lens s s (->) i o)
   ----------------------------------------------------------------------
   do
     let sys :: Moore (,) Int (->) Int Int
-        sys = cellFromEval $ \s -> EM (s * 2) (\i -> s + i)
+        sys = cellFromEval $ \s -> At (s * 2) (\i -> s + i)
         body = case sys of Channel c e -> Channel c (Const . snd . e)
         inputs = [-5 .. 5]
         states = [-2 .. 5]
@@ -633,7 +631,7 @@ main = do
 
     -- The other direction of the iso: build a lens directly, round-trip
     -- through a cell, and compare on positions and directions.
-    let m :: Lens Int Int Int Int
+    let m :: Lens Int Int (->) Int Int
         m = lens (\s -> s * 2) (\s i -> s + i)
         m' = bodyAsLens (lensAsBody m)
         roundTripLensOk s =
@@ -655,7 +653,7 @@ main = do
   ----------------------------------------------------------------------
   do
     let sys :: Moore (,) Int (->) Int Int
-        sys = cellFromEval $ \s -> EM s (\i -> s + i)
+        sys = cellFromEval $ \s -> At s (\i -> s + i)
         s0 = 0
         xs = [1, 2, 3] :: [Int]
         ys = [4, 5] :: [Int]
@@ -733,7 +731,7 @@ main = do
     -- bogus gradient.  With p = 2 the primal still converges at the seed,
     -- but the feedback Jacobian is J = 2, outside the star regime.
     let nonContractiveClosed :: DiffP Double Double Double
-        nonContractiveClosed = monoPost . traceDiffPD 0.0 1e-12 50 (diffPMono g4Step) . monoPre
+        nonContractiveClosed = uniformPost . traceDiffPD 0.0 1e-12 50 (diffPUniform g4Step) . uniformPre
     assertError "T3 rejects |J| >= 1" (fst (runDiffP nonContractiveClosed 2.0 0.0))
 
   ----------------------------------------------------------------------

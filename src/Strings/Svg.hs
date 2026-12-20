@@ -2,14 +2,14 @@
 --
 -- Pipeline:
 --
--- 1. Build a typed 'Circuit.Poly.StringDiagram.Diagram' (or an untyped 'SDiagram').
+-- 1. Build a typed 'Circuit.Uniform.StringDiagram.Diagram' (or an untyped 'SDiagram').
 -- 2. Forget types with 'skeleton' (if needed).
 -- 3. 'layoutSDiagram' → 'Layout' (ports + bounds + 'ChartTree').
 -- 4. 'renderLayout' / 'renderSDiagram' → 'ChartOptions'.
 -- 5. 'writeChartOptions' → SVG file.
 module Strings.Svg
   ( -- * Re-exports from circuits-diagrams
-    module Circuit.Poly.StringDiagram,
+    module Circuit.Uniform.StringDiagram,
 
     -- * Layout
     Layout (..),
@@ -36,7 +36,7 @@ module Strings.Svg
   )
 where
 
-import Circuit.Poly.StringDiagram
+import Circuit.Uniform.StringDiagram
 import Strings.Svg.Examples
 import Strings.Svg.Layout
 import Strings.Svg.Palette

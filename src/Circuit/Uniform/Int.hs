@@ -17,7 +17,7 @@
 --
 -- This module uses only the 'Trace'/'Channel' surface and introduces no
 -- new dependencies.
-module Circuit.Poly.Int
+module Circuit.Uniform.Int
   ( -- * Int objects and morphisms
     IN,
     IntMorph (..),
@@ -42,14 +42,14 @@ module Circuit.Poly.Int
     assocInv,
     intBraid,
 
-    -- * Bridge from Poly monomial lenses
+    -- * Bridge from function-corner lenses
     causal,
   )
 where
 
 import Circuit.Category ((.))
 import Circuit.Category qualified as Cat (Category (..))
-import Circuit.Poly (Lens, applyLens, composeLens, lens)
+import Circuit.Channel (Lens, applyLens, composeLens, lens)
 import Circuit.Syntax (Syntax (..), eval, (:+:) (..))
 import Circuit.Tensor qualified as M (SemiTensor (..), Symmetric (..), Tensor)
 import Circuit.Trace (FreeTrace, SigTrace (..))
@@ -66,7 +66,7 @@ import Prelude hiding (id, (.))
 -- >>> import Circuit.Syntax (Syntax (..), (:+:) (..), eval)
 -- >>> import Circuit.Traced (Assoc (..), OuterSwap (..), Trace (..), trace)
 -- >>> import Circuit.Tensor (SemiTensor (..), Symmetric (..), Tensor)
--- >>> import Circuit.Poly (uniformLens, lens, applyLens, composeLens, Lens)
+-- >>> import Circuit.Channel (uniformLens, lens, applyLens, composeLens, Lens)
 -- >>> import Data.Bifunctor (Bifunctor (..))
 -- >>> :set -XGADTs -XStandaloneDeriving -XFlexibleInstances -XFlexibleContexts -XScopedTypeVariables -XTypeApplications
 -- >>> isTraced :: FreeTrace (,) (->) a b -> Bool; isTraced x = case x of { Oper (R (SigTrace _)) -> True; _ -> False }
@@ -398,10 +398,10 @@ intBraid = IntMorph $ \ ~((x, y), (dy, dx)) -> ((dx, dy), (y, x))
 -- >>> runMat (runIntMorph (compMatEither g f)) (Right True) (Right True)
 -- True
 
--- | Include a @Poly@ monomial lens as an @Int@ morphism over @(->)@.
+-- | Include a function-corner lens as an @Int@ morphism over @(->)@.
 --
--- A monomial @'Mono' da a@ is the @Int@ object @'IN' a da@: forward face @a@,
--- backward face @da@. A lens @'Lens' a da b db@ carries a
+-- A uniform interface @'Uniform' da a@ is the @Int@ object @'IN' a da@: forward face @a@,
+-- backward face @da@. A lens @'Lens' a da (->) db b@ carries a
 -- forward pass @a -> b@ and a backward pass @a -> db -> da@; 'causal' packs them
 -- into the single joint map @(a, db) -> (da, b)@ that an 'IntMorph' demands.
 --
@@ -410,7 +410,7 @@ intBraid = IntMorph $ \ ~((x, y), (dy, dx)) -> ((dx, dy), (y, x))
 -- composing two 'causal' images under 'comp' leaves the middle 'trace' with
 -- nothing to close, so the knot is trivial.
 --
--- >>> let l1 = uniformLens (+10) (*2) :: Lens Int Int Int Int
+-- >>> let l1 = uniformLens (+10) (*2) :: Lens Int Int (->) Int Int
 -- >>> runIntMorph (causal l1) (100, 3)
 -- (6,110)
 --
@@ -423,7 +423,7 @@ intBraid = IntMorph $ \ ~((x, y), (dy, dx)) -> ((dx, dy), (y, x))
 -- Point-dependent lenses cross too: @'lens' 'show' (\\n d -> n + d)@ at @40@ gives
 -- forward @"40"@ and backward @40 + 2 = 42@.
 --
--- >>> let l2 = lens show (\n d -> n + d) :: Lens Int Int String Int
+-- >>> let l2 = lens show (\n d -> n + d) :: Lens Int Int (->) Int String
 -- >>> runIntMorph (causal l2) (40, 2)
 -- (42,"40")
 --
@@ -433,16 +433,16 @@ intBraid = IntMorph $ \ ~((x, y), (dy, dx)) -> ((dx, dy), (y, x))
 -- swap, because the causal fragment feeds nothing back through the loop. The knot
 -- is tied and does nothing: pullback magnitude of the trace is zero here.
 --
--- >>> let cz (m :: Lens x xd y yd) = IntMorph (Lift (\(a, db) -> let (b, put) = applyLens m a in (put db, b))) :: IntMorph (,) (FreeTrace (,) (->)) x xd y yd
--- >>> let f = uniformLens (+1) (*2) :: Lens Int Int Int Int
--- >>> let g = uniformLens (*10) (+5) :: Lens Int Int Int Int
+-- >>> let cz (m :: Lens x xd (->) yd y) = IntMorph (Lift (\(a, db) -> let (b, put) = applyLens m a in (put db, b))) :: IntMorph (,) (FreeTrace (,) (->)) x xd y yd
+-- >>> let f = uniformLens (+1) (*2) :: Lens Int Int (->) Int Int
+-- >>> let g = uniformLens (*10) (+5) :: Lens Int Int (->) Int Int
 -- >>> let (b, put) = applyLens (composeLens g f) 7 in (b, put 100)
 -- (80,210)
 -- >>> eval (runIntMorph (comp (cz g) (cz f) :: IntMorph (,) (FreeTrace (,) (->)) Int Int Int Int)) (7, 100)
 -- (210,80)
 -- >>> if isTraced (runIntMorph (comp (cz g) (cz f) :: IntMorph (,) (FreeTrace (,) (->)) Int Int Int Int)) then "Trace (tied, trivial)" else "Lift (no knot)"
 -- "Trace (tied, trivial)"
-causal :: Lens a da b db -> IntMorph (,) (->) a da b db
+causal :: Lens a da (->) db b -> IntMorph (,) (->) a da b db
 causal m = IntMorph (\(a, db) -> let (b, put) = applyLens m a in (put db, b))
 
 -- $causal-examples

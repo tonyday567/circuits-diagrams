@@ -2,22 +2,22 @@
 {-# LANGUAGE UndecidableInstances #-}
 {-# OPTIONS_GHC -Wno-orphans #-}
 
--- | Bridging parameterised reverse-mode AD ('DiffP') and polynomial monomial
+-- | Bridging parameterised reverse-mode AD ('DiffP') and function-corner
 -- lenses.
 --
 -- A 'DiffP p a b' is a /parametric/ lens: for every parameter value @p@ it
--- gives an ordinary lens @Lens a a b b@, and it additionally produces a
--- parameter gradient @dp@. In the monomial core this is a plain
--- parameter-indexed family of pair lenses: the parameter selects a lens, and
+-- gives an ordinary function-corner lens @Lens a a (->) b b@, and it additionally produces a
+-- parameter gradient @dp@. In the uniform core this is a plain
+-- parameter-indexed family of function-corner lenses: the parameter selects a lens, and
 -- the paired-parameter reading ('Circuit.Diff.Param.splitP', 'joinP') remains
 -- available for independent-layer composition.
-module Circuit.Poly.DiffP
+module Circuit.Uniform.DiffP
   ( -- * DiffP as a parameter-indexed lens family
     diffPAt,
     diffPAsFamily,
     diffPParamGrad,
 
-    -- * Recover a DiffP from its Poly decomposition
+    -- * Recover a DiffP from its lens family
     diffPFromFamily,
 
     -- * Star-based feedback trace
@@ -29,9 +29,9 @@ where
 
 import Circuit.Bimonoid (MergeZero, zero)
 import Circuit.Category (Category (..))
+import Circuit.Channel (Lens, applyLens, lens)
 import Circuit.Diff.Param (DiffP (..))
 import Circuit.Mat.Dense (Matrix, fromLists, matVec, starMatrix, toLists)
-import Circuit.Poly (Lens, applyLens, lens)
 import Circuit.Traced (Strength (..))
 import NumHask.Algebra.Additive qualified as NHA
 import NumHask.Algebra.Multiplicative qualified as NHM
@@ -42,7 +42,7 @@ import Prelude hiding (id, (.))
 -- | The lens at a fixed parameter value.
 --
 -- Forward: @a -> b@. Backward: @a -> db -> da@.
-diffPAt :: DiffP p a b -> p -> Lens a a b b
+diffPAt :: DiffP p a b -> p -> Lens a a (->) b b
 diffPAt (DiffP f) p = lens get put
   where
     get a = fst (f p a)
@@ -58,13 +58,13 @@ diffPParamGrad (DiffP f) p a db = snd (snd (f p a) db)
 --
 -- The parameter selects one lens from the family; the former @Depend@ copower
 -- wrapper in Poly is no longer needed because the lens pair is plain data.
-diffPAsFamily :: DiffP p a b -> p -> Lens a a b b
+diffPAsFamily :: DiffP p a b -> p -> Lens a a (->) b b
 diffPAsFamily = diffPAt
 
 -- | Recover a 'DiffP' from its fixed-parameter lens family and parameter
 -- gradient. This is the inverse of the 'diffPAt'/'diffPParamGrad' split.
 diffPFromFamily ::
-  (p -> Lens a a b b) ->
+  (p -> Lens a a (->) b b) ->
   (p -> a -> b -> p) ->
   DiffP p a b
 diffPFromFamily family grad = DiffP $ \p a ->

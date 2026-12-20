@@ -5,8 +5,8 @@
 -- | A small string-diagram surface syntax over the Int construction.
 --
 -- The Int corridor turns a traced monoidal base category into a compact
--- closed category.  For the causal fragment of 'Circuit.Poly' — dependent
--- lenses between monomial interfaces — the resulting diagrams are exactly
+-- closed category.  For the causal fragment of 'Circuit.Uniform' — function-corner
+-- lenses between uniform interfaces — the resulting diagrams are exactly
 -- the usual boxes-and-wires pictures: a wire is a polarity pair, a box is a
 -- causal lens, placing diagrams beside each other is tensor, chaining them
 -- is composition, and bending a wire back uses the compact-closed cap/cup.
@@ -26,7 +26,7 @@
 -- there are deliberately no spider constructors in the typed 'Diagram'
 -- GADT, so 'skeleton' never produces one.  Structural comparison of the
 -- hyper fragment lives in "Circuit.Diagram.Hyper".
-module Circuit.Poly.StringDiagram
+module Circuit.Uniform.StringDiagram
   ( -- * String-diagram vocabulary
     Wire,
     Diagram,
@@ -62,14 +62,14 @@ module Circuit.Poly.StringDiagram
 where
 
 import Circuit.Category qualified as Cat
+import Circuit.Channel (Lens, applyLens)
 import Circuit.Diagram (SDiagram (..), sCopy, sCreate, sDelete, sMerge)
-import Circuit.Poly (Lens, applyLens)
-import Circuit.Poly.Int (IN, IntMorph (..))
-import Circuit.Poly.Int qualified as Int
 import Circuit.Syntax (Syntax (Lift), eval)
 import Circuit.Tensor qualified as M
 import Circuit.Trace (FreeTrace)
 import Circuit.Traced (Trace (..))
+import Circuit.Uniform.Int (IN, IntMorph (..))
+import Circuit.Uniform.Int qualified as Int
 import Prelude hiding (id, (.))
 
 -- $setup
@@ -83,7 +83,7 @@ type Wire a da = IN a da
 -- The constructors mirror the public smart constructors exactly.
 data Diagram_ a da b db where
   Wire_ :: Diagram_ a da a da
-  Box_ :: String -> Lens a da b db -> Diagram_ a da b db
+  Box_ :: String -> Lens a da (->) db b -> Diagram_ a da b db
   PrismBox_ ::
     (s -> Either a s) ->
     (a -> s) ->
@@ -188,11 +188,11 @@ wire :: Diagram a da a da
 wire = Diagram Wire_
 
 -- | A box built from a causal dependent lens.
-box :: Lens a da b db -> Diagram a da b db
+box :: Lens a da (->) db b -> Diagram a da b db
 box = boxLabelled "box"
 
 -- | A labelled box built from a causal dependent lens.
-boxLabelled :: String -> Lens a da b db -> Diagram a da b db
+boxLabelled :: String -> Lens a da (->) db b -> Diagram a da b db
 boxLabelled lbl m = Diagram (Box_ lbl m)
 
 -- | A prism box: partial access to a sum-shaped position.

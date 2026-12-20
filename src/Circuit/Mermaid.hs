@@ -39,7 +39,7 @@ import Prelude
 
 -- $setup
 -- >>> import Circuit.Mermaid
--- >>> import Circuit.Poly.StringDiagram
+-- >>> import Circuit.Uniform.StringDiagram
 
 -- | Print a diagram skeleton as a mermaid flowchart.
 --

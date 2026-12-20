@@ -1,27 +1,27 @@
 module Main where
 
+import Circuit.Channel (Lens, applyLens, composeLens, lens, uniformLens)
 import Circuit.Diff.Param (DiffP (..))
-import Circuit.Poly
-import Circuit.Poly.DiffP
-import Circuit.Poly.Int
-import Circuit.Poly.StringDiagram
 import Circuit.Syntax (Syntax (Lift), eval)
 import Circuit.Trace (FreeTrace)
+import Circuit.Uniform.DiffP
+import Circuit.Uniform.Int
+import Circuit.Uniform.StringDiagram
 
 check :: String -> Bool -> IO Bool
 check name ok = do
   putStrLn $ (if ok then "PASS " else "FAIL ") <> name
   pure ok
 
-cz :: Lens x xd y yd -> IntMorph (,) (FreeTrace (,) (->)) x xd y yd
+cz :: Lens x xd (->) yd y -> IntMorph (,) (FreeTrace (,) (->)) x xd y yd
 cz m = IntMorph (Lift (\(a, db) -> let (b, put) = applyLens m a in (put db, b)))
 
 main :: IO ()
 main = do
-  let l1 = uniformLens (+ 10) (* 2) :: Lens Int Int Int Int
-      l2 = lens show (\n delta -> n + delta) :: Lens Int Int String Int
-      f = uniformLens (+ 1) (* 2) :: Lens Int Int Int Int
-      g = uniformLens (* 10) (+ 5) :: Lens Int Int Int Int
+  let l1 = uniformLens (+ 10) (* 2) :: Lens Int Int (->) Int Int
+      l2 = lens show (\n delta -> n + delta) :: Lens Int Int (->) Int String
+      f = uniformLens (+ 1) (* 2) :: Lens Int Int (->) Int Int
+      g = uniformLens (* 10) (+ 5) :: Lens Int Int (->) Int Int
       d = (DiffP $ \p a -> (p * a, \db -> (p * db, a * db))) :: DiffP Double Double Double
       d' = diffPFromFamily (diffPAsFamily d) (diffPParamGrad d)
       (b, put) = applyLens (composeLens g f) 7
@@ -43,4 +43,4 @@ main = do
         check "DiffP family round trip" $ case d' of
           DiffP run -> let (b0, back) = run 2 3 in b0 == 6 && back 4 == (8, 12)
       ]
-  if and results then putStrLn "all green" else error "Mono diagrams oracle failed"
+  if and results then putStrLn "all green" else error "Uniform diagrams oracle failed"
