@@ -400,8 +400,7 @@ intBraid = IntMorph $ \ ~((x, y), (dy, dx)) -> ((dx, dy), (y, x))
 
 -- | Include a function-corner lens as an @Int@ morphism over @(->)@.
 --
--- A uniform interface @'Uniform' da a@ is the @Int@ object @'IN' a da@: forward face @a@,
--- backward face @da@. A lens @'Lens' a da (->) db b@ carries a
+-- A function-corner lens @'Lens' a da (->) db b@ carries a
 -- forward pass @a -> b@ and a backward pass @a -> db -> da@; 'causal' packs them
 -- into the single joint map @(a, db) -> (da, b)@ that an 'IntMorph' demands.
 --

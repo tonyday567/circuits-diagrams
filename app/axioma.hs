@@ -6,7 +6,7 @@
 module Main (main) where
 
 import Chart qualified
-import Circuit.Category (id, (.))
+import Circuit.Category (Dir, Dirichlet, Pos, Uniform, id, (.))
 import Circuit.Channel (Body, Channel (..), Lens, Moore, applyLens, composeLens, lens, scanM)
 import Circuit.Diagram.Hyper
   ( BoundaryEnd (..),
@@ -20,7 +20,6 @@ import Circuit.Diagram.Hyper
   )
 import Circuit.Diff.Param (DiffP (..), splitP)
 import Circuit.Tensor (Const (..))
-import Circuit.Uniform (Dir, Dirichlet, Eval (At), Pos, Uniform)
 import Circuit.Uniform.DiffP
   ( diffPAsFamily,
     diffPAt,
@@ -84,12 +83,6 @@ bodyAsLens (Channel k e) = lens (payload . e) (curry k)
 
 lensAsBody :: Lens ch ch (->) i o -> Body (,) Const ch ch (->) i o
 lensAsBody m = Channel (\(s, i) -> snd (applyLens m s) i) (Const . fst . applyLens m)
-
--- | Runners for cells over the uniform interface. A cell's commit is the old
--- absorb and its emit the old observe; the initial channel is explicit at the
--- canonical runner boundary.
-cellFromEval :: (s -> Eval (Uniform i o) s) -> Moore (,) s (->) i o
-cellFromEval f = Channel (\(s, i) -> case f s of At _ g -> g i) (\s -> ((), case f s of At p _ -> p))
 
 iterateDiag :: Moore (,) s (->) i o -> s -> [i] -> [o]
 iterateDiag sys s0 = drop 1 . scanM s0 sys
@@ -236,7 +229,7 @@ ewmaStep = DiffP $ \alpha (s, i) ->
 
 main :: IO ()
 main = do
-  putStrLn "Circuit.Uniform oracle tests"
+  putStrLn "Uniform interface oracle tests"
 
   ----------------------------------------------------------------------
   -- Phase 1: lens laws
@@ -279,12 +272,12 @@ main = do
   ----------------------------------------------------------------------
   putStrLn "Phase 1: Dirichlet tensor (derived)"
   do
-    -- Dirichlet of two uniforms is Uniform of the paired interfaces: both heads fire.
-    let v =
-          At ((), "o") (\(n, c) -> show n ++ [c]) ::
-            Eval (Dirichlet (Uniform Int ()) (Uniform Char String)) String
-    assert "Dirichlet positions and directions pair" $ case v of
-      At p k -> p == ((), "o") && k (2, 'a') == "2a"
+    -- Dirichlet of two uniforms is Uniform of the paired interfaces by type-family reduction.
+    let p :: Pos (Dirichlet (Uniform Int ()) (Uniform Char String))
+        p = ((), "o")
+        d :: Dir (Dirichlet (Uniform Int ()) (Uniform Char String))
+        d = (2, 'a')
+    assert "Dirichlet positions and directions pair" $ (p, d) == (((), "o"), (2, 'a'))
 
   do
     let twoHead =
@@ -518,22 +511,22 @@ main = do
   putStrLn "Phase 6: body / process bridge"
   do
     let sumCell :: Moore (,) Int (->) Int Int
-        sumCell = cellFromEval $ \s -> At s (\o -> s + o)
+        sumCell = Channel (\(s, i) -> s + i) (\s -> ((), s))
     assert "processFromSeed sum" $ iterateDiag sumCell 0 [1, 2, 3, 4] == [1, 3, 6, 10]
 
   do
     let countCell :: Moore (,) Int (->) () Int
-        countCell = cellFromEval $ \s -> At s (\() -> s + 1)
+        countCell = Channel (\(s, ()) -> s + 1) (\s -> ((), s))
     assert "processFromSeed count" $ iterateDiag countCell 0 [(), (), ()] == [1, 2, 3]
 
   do
     let sumCell :: Moore (,) Int (->) Int Int
-        sumCell = cellFromEval $ \s -> At s (\o -> s + o)
+        sumCell = Channel (\(s, i) -> s + i) (\s -> ((), s))
     assert "iterateDiag sum" $ iterateDiag sumCell 0 [1, 2, 3, 4] == [1, 3, 6, 10]
 
   do
     let countCell :: Moore (,) Int (->) () Int
-        countCell = cellFromEval $ \s -> At s (\() -> s + 1)
+        countCell = Channel (\(s, ()) -> s + 1) (\s -> ((), s))
     assert "iterateDiag count" $ iterateDiag countCell 0 [(), (), ()] == [1, 2, 3]
 
   do
@@ -542,9 +535,9 @@ main = do
     -- Converting a body to a process via processFromSeed and scanning it
     -- yields the same output stream as iterateDiag.
     let sumCell :: Moore (,) Int (->) Int Int
-        sumCell = cellFromEval $ \s -> At s (\o -> s + o)
+        sumCell = Channel (\(s, i) -> s + i) (\s -> ((), s))
         countCell :: Moore (,) Int (->) () Int
-        countCell = cellFromEval $ \s -> At s (\() -> s + 1)
+        countCell = Channel (\(s, ()) -> s + 1) (\s -> ((), s))
     assert "K1 processFromSeed agrees with iterateDiag (sum)" $
       drop 1 (scanM 0 sumCell [1, 2, 3, 4]) == iterateDiag sumCell 0 [1, 2, 3, 4]
     assert "K1 processFromSeed agrees with iterateDiag (count)" $
@@ -557,7 +550,7 @@ main = do
     -- depend on the current input direction.  The elimination at (s, i)
     -- pairs the next state commit sys (s, i) with the output emit sys s.
     let sys :: Moore (,) Int (->) Int Int
-        sys = cellFromEval $ \s -> At s (\o -> s + o)
+        sys = Channel (\(s, i) -> s + i) (\s -> ((), s))
         pos1 = emit sys 5 -- output half of the elimination at (5, 10)
         pos2 = emit sys 5 -- output half of the elimination at (5, 20)
         pos3 = emit sys 7 -- output half of the elimination at (7, 10)
@@ -607,7 +600,7 @@ main = do
   ----------------------------------------------------------------------
   do
     let sys :: Moore (,) Int (->) Int Int
-        sys = cellFromEval $ \s -> At (s * 2) (\i -> s + i)
+        sys = Channel (\(s, i) -> s + i) (\s -> ((), s * 2))
         body = case sys of Channel c e -> Channel c (Const . snd . e)
         inputs = [-5 .. 5]
         states = [-2 .. 5]
@@ -653,7 +646,7 @@ main = do
   ----------------------------------------------------------------------
   do
     let sys :: Moore (,) Int (->) Int Int
-        sys = cellFromEval $ \s -> At s (\i -> s + i)
+        sys = Channel (\(s, i) -> s + i) (\s -> ((), s))
         s0 = 0
         xs = [1, 2, 3] :: [Int]
         ys = [4, 5] :: [Int]

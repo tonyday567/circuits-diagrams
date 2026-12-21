@@ -5,8 +5,7 @@
 -- | A small string-diagram surface syntax over the Int construction.
 --
 -- The Int corridor turns a traced monoidal base category into a compact
--- closed category.  For the causal fragment of 'Circuit.Uniform' — function-corner
--- lenses between uniform interfaces — the resulting diagrams are exactly
+-- closed category.  For the causal fragment — function-corner lenses — the resulting diagrams are exactly
 -- the usual boxes-and-wires pictures: a wire is a polarity pair, a box is a
 -- causal lens, placing diagrams beside each other is tensor, chaining them
 -- is composition, and bending a wire back uses the compact-closed cap/cup.
