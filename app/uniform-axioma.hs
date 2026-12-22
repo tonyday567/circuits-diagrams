@@ -2,8 +2,8 @@ module Main where
 
 import Circuit.Channel (Lens, applyLens, composeLens, lens, uniformLens)
 import Circuit.Diff.Param (DiffP (..))
+import Circuit.Knot (FreeTrace)
 import Circuit.Syntax (Syntax (Lift), eval)
-import Circuit.Trace (FreeTrace)
 import Circuit.Uniform.DiffP
 import Circuit.Uniform.Int
 import Circuit.Uniform.StringDiagram

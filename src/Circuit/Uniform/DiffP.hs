@@ -32,7 +32,7 @@ import Circuit.Category (Category (..))
 import Circuit.Channel (Lens, applyLens, lens)
 import Circuit.Diff.Param (DiffP (..))
 import Circuit.Mat.Dense (Matrix, fromLists, matVec, starMatrix, toLists)
-import Circuit.Traced (Strength (..))
+import Circuit.Trace (Strength (..))
 import NumHask.Algebra.Additive qualified as NHA
 import NumHask.Algebra.Multiplicative qualified as NHM
 import NumHask.Algebra.Ring qualified as NHR

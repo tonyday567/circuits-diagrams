@@ -63,10 +63,10 @@ where
 import Circuit.Category qualified as Cat
 import Circuit.Channel (Lens, applyLens)
 import Circuit.Diagram (SDiagram (..), sCopy, sCreate, sDelete, sMerge)
+import Circuit.Knot (FreeTrace)
 import Circuit.Syntax (Syntax (Lift), eval)
 import Circuit.Tensor qualified as M
-import Circuit.Trace (FreeTrace)
-import Circuit.Traced (Trace (..))
+import Circuit.Trace (Trace (..))
 import Circuit.Uniform.Int (IN, IntMorph (..))
 import Circuit.Uniform.Int qualified as Int
 import Prelude hiding (id, (.))
