@@ -281,7 +281,7 @@ main = do
 
   do
     let twoHead =
-          Channel (\((s1, s2), (d1, d2)) -> (s1 + d1, s2 + d2)) (\(s1, s2) -> ((), (s1, s2))) ::
+          Channel (\((s1, s2), (d1, d2)) -> (s1 + d1, s2 + d2)) (\(s1, s2) -> ((s1, s2), (s1, s2))) ::
             Moore (,) (Int, Int) (->) (Int, Int) (Int, Int)
     assert "tensor Moore fires both heads" $ case twoHead of
       Channel commit emit -> snd (emit (1, 10)) == (1, 10) && commit ((1, 10), (2, 3)) == (3, 13)
@@ -511,22 +511,22 @@ main = do
   putStrLn "Phase 6: body / process bridge"
   do
     let sumCell :: Moore (,) Int (->) Int Int
-        sumCell = Channel (\(s, i) -> s + i) (\s -> ((), s))
+        sumCell = Channel (\(s, i) -> s + i) (\s -> (s, s))
     assert "processFromSeed sum" $ iterateDiag sumCell 0 [1, 2, 3, 4] == [1, 3, 6, 10]
 
   do
     let countCell :: Moore (,) Int (->) () Int
-        countCell = Channel (\(s, ()) -> s + 1) (\s -> ((), s))
+        countCell = Channel (\(s, ()) -> s + 1) (\s -> (s, s))
     assert "processFromSeed count" $ iterateDiag countCell 0 [(), (), ()] == [1, 2, 3]
 
   do
     let sumCell :: Moore (,) Int (->) Int Int
-        sumCell = Channel (\(s, i) -> s + i) (\s -> ((), s))
+        sumCell = Channel (\(s, i) -> s + i) (\s -> (s, s))
     assert "iterateDiag sum" $ iterateDiag sumCell 0 [1, 2, 3, 4] == [1, 3, 6, 10]
 
   do
     let countCell :: Moore (,) Int (->) () Int
-        countCell = Channel (\(s, ()) -> s + 1) (\s -> ((), s))
+        countCell = Channel (\(s, ()) -> s + 1) (\s -> (s, s))
     assert "iterateDiag count" $ iterateDiag countCell 0 [(), (), ()] == [1, 2, 3]
 
   do
@@ -535,9 +535,9 @@ main = do
     -- Converting a body to a process via processFromSeed and scanning it
     -- yields the same output stream as iterateDiag.
     let sumCell :: Moore (,) Int (->) Int Int
-        sumCell = Channel (\(s, i) -> s + i) (\s -> ((), s))
+        sumCell = Channel (\(s, i) -> s + i) (\s -> (s, s))
         countCell :: Moore (,) Int (->) () Int
-        countCell = Channel (\(s, ()) -> s + 1) (\s -> ((), s))
+        countCell = Channel (\(s, ()) -> s + 1) (\s -> (s, s))
     assert "K1 processFromSeed agrees with iterateDiag (sum)" $
       drop 1 (scanM 0 sumCell [1, 2, 3, 4]) == iterateDiag sumCell 0 [1, 2, 3, 4]
     assert "K1 processFromSeed agrees with iterateDiag (count)" $
@@ -550,7 +550,7 @@ main = do
     -- depend on the current input direction.  The elimination at (s, i)
     -- pairs the next state commit sys (s, i) with the output emit sys s.
     let sys :: Moore (,) Int (->) Int Int
-        sys = Channel (\(s, i) -> s + i) (\s -> ((), s))
+        sys = Channel (\(s, i) -> s + i) (\s -> (s, s))
         pos1 = emit sys 5 -- output half of the elimination at (5, 10)
         pos2 = emit sys 5 -- output half of the elimination at (5, 20)
         pos3 = emit sys 7 -- output half of the elimination at (7, 10)
@@ -600,7 +600,7 @@ main = do
   ----------------------------------------------------------------------
   do
     let sys :: Moore (,) Int (->) Int Int
-        sys = Channel (\(s, i) -> s + i) (\s -> ((), s * 2))
+        sys = Channel (\(s, i) -> s + i) (\s -> (s, s * 2))
         body = case sys of Channel c e -> Channel c (Const . snd . e)
         inputs = [-5 .. 5]
         states = [-2 .. 5]
@@ -646,7 +646,7 @@ main = do
   ----------------------------------------------------------------------
   do
     let sys :: Moore (,) Int (->) Int Int
-        sys = Channel (\(s, i) -> s + i) (\s -> ((), s))
+        sys = Channel (\(s, i) -> s + i) (\s -> (s, s))
         s0 = 0
         xs = [1, 2, 3] :: [Int]
         ys = [4, 5] :: [Int]
