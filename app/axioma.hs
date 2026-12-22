@@ -7,7 +7,7 @@ module Main (main) where
 
 import Chart qualified
 import Circuit.Category (Dir, Dirichlet, Pos, Uniform, id, (.))
-import Circuit.Channel (Body, Channel (..), Lens, Moore, applyLens, composeLens, lens, scanM)
+import Circuit.Channel (Body, Channel (..), Lens, Moore, applyLens, composeLens, lens, scan)
 import Circuit.Diagram.Hyper
   ( BoundaryEnd (..),
     HyperGraph (..),
@@ -85,7 +85,7 @@ lensAsBody :: Lens ch ch (->) i o -> Body (,) Const ch ch (->) i o
 lensAsBody m = Channel (\(s, i) -> snd (applyLens m s) i) (Const . fst . applyLens m)
 
 iterateDiag :: Moore (,) s (->) i o -> s -> [i] -> [o]
-iterateDiag sys s0 = drop 1 . scanM s0 sys
+iterateDiag sys s0 = drop 1 . scan s0 sys
 
 finalDiag :: Moore (,) s (->) i o -> s -> [i] -> s
 finalDiag sys s0 is = foldl' step s0 is
@@ -539,9 +539,9 @@ main = do
         countCell :: Moore (,) Int (->) () Int
         countCell = Channel (\(s, ()) -> s + 1) (\s -> (s, s))
     assert "K1 processFromSeed agrees with iterateDiag (sum)" $
-      drop 1 (scanM 0 sumCell [1, 2, 3, 4]) == iterateDiag sumCell 0 [1, 2, 3, 4]
+      drop 1 (scan 0 sumCell [1, 2, 3, 4]) == iterateDiag sumCell 0 [1, 2, 3, 4]
     assert "K1 processFromSeed agrees with iterateDiag (count)" $
-      drop 1 (scanM 0 countCell [(), (), ()]) == iterateDiag countCell 0 [(), (), ()]
+      drop 1 (scan 0 countCell [(), (), ()]) == iterateDiag countCell 0 [(), (), ()]
 
   do
     -- K3 · cell-ness: the output leg factors through the carrier alone.
